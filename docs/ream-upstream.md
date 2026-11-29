@@ -269,8 +269,50 @@ Each change is marked in the source with a `document-kit:` comment unless noted.
     with it (a sheet's tracked text after a rule now states its spacing). Pinned by
     `tests/layout/text-state-after-pictures.test.ts`.
 
+26. **An xlsx writer that keeps a workbook live, and a reader that keeps what it needs**
+    (`core/spreadsheet-model/types.ts` and `index.ts`, `core/ir/sheet.ts`, `excel/worksheet-parser.ts`,
+    `excel/styles-parser.ts`, `excel/workbook-parser.ts`, `excel/sheet-drawing.ts`, `excel/xlsx-reader.ts`,
+    `excel/print-model.ts` `listDropdownRanges`, `core/drawingml/chart-serializer.ts`, and `excel/xlsx-writer.ts`;
+    marked `document-kit:`). Upstream's
+    writer wrote values and styles and dropped, without a word, everything that makes a workbook work: every
+    formula, cross-sheet dropdowns, protection, hidden rows, column and row default styles, pictures, text boxes,
+    the theme, named styles, headers and footers, hyperlinks; and its charts pointed every series at `Sheet1!$A$1`.
+    Now:
+    - the model carries a formula's kind and range (`formulaType` `array`/`dataTable`, `formulaRef`,
+      `dynamicArray` from `cm`, `dataTable`), sheet protection and protected ranges, cell protection, `xfId` and
+      `quotePrefix`, named cell styles (`cellStyleXfs`, `cellStyles`), a font's underline kind, `vertAlign` and
+      `family`, the window (`sheetView`: zoom, view, headings, zeros, tab selected, top-left cell, selection),
+      the tab colour, `customDefaultRowHeight`, every header/footer variant, a hyperlink's resolved `target`, a
+      2010-extension validation (`DataValidation.extended`), drawing anchors (`SheetDrawingAnchor` on chart and
+      picture refs, a picture's name and alt text), text boxes for the writer (`Sheet.textBoxes`), very hidden
+      sheets, and on the SheetDoc `calcProperties`, `workbookProtection`, `activeTab`, the theme part as bytes,
+      `appProperties`, each chart part's XML (`chartParts`) and the parts nothing models (`unmodelledParts`);
+    - the readers fill all of these. A hidden `<col>` without a width is kept (it was dropped, showing the
+      column). x14 validations are read (`parseX14DataValidations`) and, so that reading them changes nothing
+      that prints, the print model leaves them out of its dropdown marks;
+    - the writer writes them, in schema order: formulas with cached values (shared masters and dependents as
+      written, `cm` and `xl/metadata.xml` for spilling ones), `calcPr` (or `XlsxWriteOptions.fullCalcOnLoad`),
+      `sheetPr` tab colour, the whole `sheetView`, `sheetFormatPr`, `<cols>` cut from widths, hidden flags and
+      default styles together, row styles and hidden rows, `sheetProtection`, `protectedRanges`, hyperlinks (an
+      external one by relationship), every header and footer, `cellComments` and `headings`, x14 validations (any
+      whose formula names another sheet), rich text runs, named styles, cell protection, dxf borders and number
+      formats, table styles, workbook protection, `bookViews`, sheet `state`, the theme part, `docProps`;
+      pictures (media parts, by anchor), text boxes and read shapes (as text boxes), charts at their anchors (an
+      absolute anchor from their point when they have none), a chart part's own XML when the SheetDoc keeps it and
+      it refers to no parts of its own (and `core/drawingml/chart-serializer.ts`, which redraws one otherwise, now
+      writes a series' own `valuesRef`, `nameRef` and the chart's `categoriesRef` where the parsed chart has them,
+      keeping the `Sheet1!…` placeholder only for a series that names none — shared with the docx writer, whose
+      charts carry no references, so its output is unchanged);
+    - and it reports as losses what it carries but does not write (comments, slicers, controls, pivot tables,
+      rich values, embedded objects, unwritable shapes and pictures, a chart redrawn from cache, theme colours
+      written as RGB, every unmodelled part).
+    The `<xf>` in `cellXfs` is now self-closing when it has no children, attributes of `printOptions` and
+    `pageSetup` come in schema order, and a font's children in Excel's order; nothing reads those differently.
+    `document-kit/xlsx` (`src/xlsx`) builds on this. Pinned by `tests/xlsx/*.test.ts` (including a read→write→read
+    fixpoint over every `.xlsx` in `tests/ream/fixtures/real`) and the browser case `xlsx`.
+
 Nothing else differs. `diff -r` against the upstream tree, after running the rewrite script
-over a fresh copy, shows only the twenty-five changes above.
+over a fresh copy, shows only the twenty-six changes above.
 
 ## Bringing in a newer upstream
 
@@ -280,11 +322,11 @@ over a fresh copy, shows only the twenty-five changes above.
    included; skip `corpus/`, `stand/`, `docs/`, `scripts/`). Delete files upstream deleted.
 3. Run `node scripts/rewrite-ream-aliases.mjs`, then `node scripts/rewrite-ream-aliases.mjs
    --check` (exits 1 if an alias import or root-relative fixture path is left).
-4. Re-apply changes 1, 2 and 4 to 25 above unless upstream has made them itself (check
+4. Re-apply changes 1, 2 and 4 to 26 above unless upstream has made them itself (check
    `FIXED_MTIME`, a `w:r` split for complex fields, every fallback to the global `fetch` in
    `core/fonts`, `core/converter` and `excel`, `familyNamesInFlow`, `w:vAlign`, PAGEREF and
    body fields, §17.4.66 border conflicts, `w:keepNext` in table rows, and the two foot-frame
-   checks of changes 10 and 11, the no-break hyphen of change 12, percentage widths with their sign of change 13, the stand-in grid of change 14, border widths of change 15, the `compact` option of change 16, synthetic faces for embedded families of change 18, CFF faces in the PDF of change 19, band pictures behind the page of change 20, framed pictures of change 21, extension and legacy kerning of change 22, `kernAsAsked` of change 23, `w:w` read of change 24, the text state after a picture of change 25). Search for
+   checks of changes 10 and 11, the no-break hyphen of change 12, percentage widths with their sign of change 13, the stand-in grid of change 14, border widths of change 15, the `compact` option of change 16, synthetic faces for embedded families of change 18, CFF faces in the PDF of change 19, band pictures behind the page of change 20, framed pictures of change 21, extension and legacy kerning of change 22, `kernAsAsked` of change 23, `w:w` read of change 24, the text state after a picture of change 25, the xlsx reader and writer additions of change 26). Search for
    `document-kit:` in the old tree to find each place. Search for new uses of
    `fetch`, `XMLHttpRequest` and `node:` in `src/ream` and treat any as change 4.
 5. Check `src/layout` still compiles against the internals it imports (`core/converter/project`,
@@ -292,7 +334,8 @@ over a fresh copy, shows only the twenty-five changes above.
    `core/fonts/families`, `core/fonts/remote-fonts`, `core/fonts/scripts` (`scriptsInFlow`,
    `companionsInFlow`, `forEachTextInFlow`, `scriptForCodepoint`), `core/font` (`ParsedTtf`),
    `layout/styled-layout`, `pdf/styled-page-emitter`, `pdf/writer`, `svg/svg-writer`,
-   `html/html-writer`, `word/docx-reader`, `core/crypto/*`).
+   `html/html-writer`, `word/docx-reader`, `core/crypto/*`). Check `src/xlsx` the same way against `excel/xlsx-reader`, `excel/xlsx-writer`,
+   `core/ir/sheet`, `core/ir/resources`, `core/spreadsheet-model` and `core/crypto/primitives` (`sha512`).
 6. `npx tsc -p tsconfig.json --noEmit`, then `npx vitest run tests/ream tests/layout` in the
    machine's own zone and once with `TZ=UTC` (and a zone east of Greenwich), then
    `npm run build && npm run test:browser`.

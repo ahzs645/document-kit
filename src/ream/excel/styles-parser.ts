@@ -21,7 +21,9 @@ import type {
   XlsxBorderEdge,
   XlsxBorderStyleName,
   XlsxCellAlignment,
+  XlsxCellProtection,
   XlsxCellXf,
+  XlsxNamedCellStyle,
   XlsxFill,
   XlsxFont,
   XlsxHorizontalAlign,
@@ -113,6 +115,8 @@ export function parseXlsxStyles(data: Uint8Array, theme?: ThemePalette): XlsxSty
     fills: parseFills(root, colors),
     borders: parseBorders(root, colors),
     cellXfs: parseCellXfs(root),
+    // document-kit: the named cell styles, which the xlsx writer writes back.
+    ...namedCellStyles(root),
     ...(dxfs.length > 0 ? { dxfs } : {}),
     ...(tableStyles.size > 0 ? { tableStyles } : {}),
   };
@@ -333,6 +337,19 @@ function parseFonts(root: Record<string, unknown>, colors: WorkbookColors): Arra
     if (hasChild(obj, 'b')) font.bold = childToggle(obj, 'b');
     if (hasChild(obj, 'i')) font.italic = childToggle(obj, 'i');
     if (hasChild(obj, 'u')) font.underline = childUnderline(obj);
+    // document-kit: the underline's kind and the vertical alignment, read for
+    // the xlsx writer (the print model draws a single underline either way).
+    const uVal = childValAttr(obj, 'u');
+    if (
+      font.underline &&
+      (uVal === 'double' || uVal === 'singleAccounting' || uVal === 'doubleAccounting')
+    ) {
+      font.underlineStyle = uVal;
+    }
+    const vertAlign = childValAttr(obj, 'vertAlign');
+    if (vertAlign === 'superscript' || vertAlign === 'subscript') font.vertAlign = vertAlign;
+    const family = Number(childValAttr(obj, 'family'));
+    if (Number.isInteger(family) && family > 0) font.family = family;
     // §18.8.37 `<strike/>` — a CT_BooleanProperty beside `b` and `i`, and the
     // one of the three we never read. 48962.xlsx strikes a whole cancelled row
     // (its text, its status, its priority and its date) and we drew all four
@@ -387,8 +404,57 @@ function parseFills(root: Record<string, unknown>, colors: WorkbookColors): Arra
   return out;
 }
 
-function parseCellXfs(root: Record<string, unknown>): Array<XlsxCellXf> {
-  const node = asObject(root['cellXfs']);
+// document-kit: §18.8.9 `<cellStyleXfs>` and §18.8.8 `<cellStyles>`. Only a
+// file that says more than the one default entry carries them, so a workbook
+// that never named a style reads exactly as before.
+function namedCellStyles(root: Record<string, unknown>): {
+  cellStyleXfs?: Array<XlsxCellXf>;
+  cellStyles?: Array<XlsxNamedCellStyle>;
+} {
+  const xfs = parseCellXfs(root, 'cellStyleXfs');
+  const styles: Array<XlsxNamedCellStyle> = [];
+  for (const item of asArray(asObject(root['cellStyles'])?.['cellStyle'])) {
+    const obj = asObject(item);
+    if (!obj) continue;
+    const name = strAttr(obj, 'name');
+    const xfId = numAttr(obj, 'xfId');
+    if (name === undefined || xfId === undefined) continue;
+    const builtinId = numAttr(obj, 'builtinId');
+    styles.push({
+      name,
+      xfId,
+      ...(builtinId !== undefined ? { builtinId } : {}),
+      ...(boolAttr(obj, 'customBuiltin') ? { customBuiltin: true } : {}),
+      ...(boolAttr(obj, 'hidden') ? { hidden: true } : {}),
+    });
+  }
+  const plainDefault =
+    xfs.length === 1 &&
+    xfs[0]!.numFmtId === 0 &&
+    xfs[0]!.fontId === 0 &&
+    xfs[0]!.fillId === 0 &&
+    xfs[0]!.borderId === 0 &&
+    Object.keys(xfs[0]!).length === 4;
+  // One plain default entry and at most the Normal style over it is what every
+  // workbook says; only something more is worth keeping.
+  const onlyNormal =
+    styles.length === 0 ||
+    (styles.length === 1 &&
+      styles[0]!.xfId === 0 &&
+      styles[0]!.builtinId === 0 &&
+      Object.keys(styles[0]!).length === 3);
+  if (plainDefault && onlyNormal) return {};
+  return {
+    ...(xfs.length > 0 ? { cellStyleXfs: xfs } : {}),
+    ...(styles.length > 0 ? { cellStyles: styles } : {}),
+  };
+}
+
+function parseCellXfs(
+  root: Record<string, unknown>,
+  table: 'cellXfs' | 'cellStyleXfs' = 'cellXfs',
+): Array<XlsxCellXf> {
+  const node = asObject(root[table]);
   if (!node) return [];
   const out: Array<XlsxCellXf> = [];
   for (const item of asArray(node['xf'])) {
@@ -412,6 +478,22 @@ function parseCellXfs(root: Record<string, unknown>): Array<XlsxCellXf> {
     if (applyFill !== undefined) xf.applyFill = applyFill;
     if (applyBorder !== undefined) xf.applyBorder = applyBorder;
     if (applyAlignment !== undefined) xf.applyAlignment = applyAlignment;
+    // document-kit: §18.8.33 protection, §18.8.45 xfId / applyProtection /
+    // quotePrefix, read for the xlsx writer.
+    const applyProtection = boolAttr(obj, 'applyProtection');
+    if (applyProtection !== undefined) xf.applyProtection = applyProtection;
+    const xfId = numAttr(obj, 'xfId');
+    if (xfId !== undefined && xfId !== 0 && table === 'cellXfs') xf.xfId = xfId;
+    if (boolAttr(obj, 'quotePrefix')) xf.quotePrefix = true;
+    const prot = asObject(obj['protection']);
+    if (prot) {
+      const locked = boolAttr(prot, 'locked');
+      const hidden = boolAttr(prot, 'hidden');
+      const p: Mutable<XlsxCellProtection> = {};
+      if (locked !== undefined) p.locked = locked;
+      if (hidden !== undefined) p.hidden = hidden;
+      if (Object.keys(p).length > 0) xf.protection = p;
+    }
     const align = asObject(obj['alignment']);
     if (align) {
       const a: Mutable<XlsxCellAlignment> = {};

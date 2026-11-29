@@ -2801,7 +2801,9 @@ function listDropdownRanges(
   if (!dvs || dvs.length === 0) return [];
   const out: Array<MergedRange> = [];
   for (const dv of dvs) {
-    if (dv.type !== 'list' || dv.showDropDown) continue;
+    // document-kit: a validation read from the 2010 extension is left out, so
+    // reading those (for the xlsx writer) does not change what prints.
+    if (dv.type !== 'list' || dv.showDropDown || dv.extended) continue;
     out.push(...dv.ranges);
   }
   return out;

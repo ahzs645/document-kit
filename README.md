@@ -1,8 +1,8 @@
 # document-kit
 
 The shared document framework for PGMaps and nalsreport. One block model for a report, a Word writer,
-client-side layout to PDF and page pictures, and Word template filling. Everything runs in the browser:
-no server, no Node at run time, no network.
+client-side layout to PDF and page pictures, Word template filling, and Excel workbooks built from data.
+Everything runs in the browser: no server, no Node at run time, no network.
 
 | Entry | What it does | Guide |
 |---|---|---|
@@ -12,6 +12,7 @@ no server, no Node at run time, no network.
 | `document-kit/layout` | `docxToPdf`, `docxToPages` (one SVG a page), `docxToHtml`, with fonts passed in as bytes: the bundled stand-ins and the caller's own faces by family name (`namedFonts`, TrueType or CFF) | `docs/layout.md` |
 | `document-kit/template` | `fillTemplate`, `templateTags`, `checkTemplate` for Word templates with `{{ tags }}`, and the sentence filters (`capitalize`, `plural`, `prose`, `ranges`) shared with recipes | `docs/template.md` |
 | `document-kit/recipe` | Reports from JSON: components and recipes compiled into one JSON object (`compileRecipe`), rendered against data into the block model (`renderRecipe`), with the to-complete list, provenance and hand edits; the same `{{ tag }}` language as Word templates | `docs/recipe.md` |
+| `document-kit/xlsx` | `writeWorkbook({ sheets, styles, theme, properties })` builds an Excel workbook from data: values and formulas with their cached results, styles as plain objects (one entry per distinct look), validations, conditional formats, protection, pictures, text boxes, charts on cell ranges, print set-up; `readXlsx`/`writeXlsx` for reading one and writing it again, with a loss report | `docs/xlsx.md` |
 | `document-kit/ream` | The layout engine itself | `docs/ream-upstream.md` |
 | `document-kit/fonts/*` | Open fonts that stand in for Times New Roman, Arial, Calibri, Cambria and Courier New | `fonts/README.md` |
 

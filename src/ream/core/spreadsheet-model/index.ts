@@ -54,4 +54,12 @@ export type {
   XlsxTableStyle,
   PivotTable,
   SheetPane,
+  // document-kit: the writer's additions.
+  FormulaDataTable,
+  SheetViewSettings,
+  ProtectionPassword,
+  SheetProtection,
+  ProtectedRange,
+  XlsxCellProtection,
+  XlsxNamedCellStyle,
 } from './types';

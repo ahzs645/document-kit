@@ -44,7 +44,7 @@ export function chartSpaceXml(chart: Chart): string {
     (chart.type === 'bar' ? `<c:barDir val="${chart.barDir ?? 'col'}"/>` : '') +
     (chart.grouping ? `<c:grouping val="${chart.grouping}"/>` : '') +
     '<c:varyColors val="0"/>' +
-    chart.series.map((s, i) => seriesXml(s, i, isScatter, chart.categories)).join('') +
+    chart.series.map((s, i) => seriesXml(s, i, isScatter, chart.categories, chart.categoriesRef)).join('') +
     (chart.showValues ? '<c:dLbls><c:showVal val="1"/></c:dLbls>' : '') +
     (chart.doughnut ? '<c:holeSize val="50"/>' : '') +
     (isPie ? '' : `<c:axId val="${CAT_AX_ID}"/><c:axId val="${VAL_AX_ID}"/>`);
@@ -78,9 +78,12 @@ function seriesXml(
   idx: number,
   isScatter: boolean,
   categories: ReadonlyArray<string>,
+  categoriesRef?: string,
 ): string {
+  // document-kit: a series that names where its data lives keeps those
+  // references; only one that names none gets the placeholder.
   const tx = s.name
-    ? `<c:tx><c:strRef><c:f>Sheet1!$A$${idx + 1}</c:f>` +
+    ? `<c:tx><c:strRef><c:f>${esc(s.nameRef ?? `Sheet1!$A$${idx + 1}`)}</c:f>` +
       `<c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${esc(s.name)}</c:v></c:pt></c:strCache>` +
       '</c:strRef></c:tx>'
     : '';
@@ -97,11 +100,11 @@ function seriesXml(
   const cat = isScatter
     ? `<c:xVal>${numRef('A', s.xValues ?? [])}</c:xVal>`
     : categories.length > 0
-      ? `<c:cat>${strRef(categories)}</c:cat>`
+      ? `<c:cat>${strRef(categories, categoriesRef)}</c:cat>`
       : '';
   const val = isScatter
-    ? `<c:yVal>${numRef('B', s.values)}</c:yVal>`
-    : `<c:val>${numRef('B', s.values)}</c:val>`;
+    ? `<c:yVal>${numRef('B', s.values, s.valuesRef)}</c:yVal>`
+    : `<c:val>${numRef('B', s.values, s.valuesRef)}</c:val>`;
   return (
     `<c:ser><c:idx val="${idx}"/><c:order val="${idx}"/>` +
     tx +
@@ -113,18 +116,18 @@ function seriesXml(
   );
 }
 
-function strRef(values: ReadonlyArray<string>): string {
+function strRef(values: ReadonlyArray<string>, ref?: string): string {
   const pts = values.map((v, i) => `<c:pt idx="${i}"><c:v>${esc(v)}</c:v></c:pt>`).join('');
   return (
-    '<c:strRef><c:f>Sheet1!$A$1</c:f>' +
+    `<c:strRef><c:f>${esc(ref ?? 'Sheet1!$A$1')}</c:f>` +
     `<c:strCache><c:ptCount val="${values.length}"/>${pts}</c:strCache></c:strRef>`
   );
 }
 
-function numRef(col: string, values: ReadonlyArray<number>): string {
+function numRef(col: string, values: ReadonlyArray<number>, ref?: string): string {
   const pts = values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('');
   return (
-    `<c:numRef><c:f>Sheet1!$${col}$1</c:f>` +
+    `<c:numRef><c:f>${esc(ref ?? `Sheet1!$${col}$1`)}</c:f>` +
     `<c:numCache><c:formatCode>General</c:formatCode>` +
     `<c:ptCount val="${values.length}"/>${pts}</c:numCache></c:numRef>`
   );

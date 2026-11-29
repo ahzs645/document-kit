@@ -14,10 +14,73 @@ import type {
   DefinedName,
   MergedRange,
   ParsedWorksheet,
+  ProtectionPassword,
   SheetRichRun,
   XlsxStyles,
 } from '../spreadsheet-model';
 import type { ResourceId, ResourceStore } from './resources';
+
+/**
+ * document-kit: §20.5.2.15 `<xdr:from>` / `<xdr:to>` — a cell corner a drawing
+ * is pinned to: 0-based row and column, plus an offset into that cell in points.
+ */
+export interface SheetAnchorPoint {
+  readonly row: number;
+  readonly column: number;
+  readonly rowOffsetPt?: number;
+  readonly columnOffsetPt?: number;
+}
+
+/**
+ * document-kit: §20.5.2.33/.24 — where a drawing is pinned on the grid, as the
+ * file says it. With `to` it is a two-cell anchor (the drawing moves and sizes
+ * with the cells between the two corners); without, a one-cell anchor (it moves
+ * with `from` and keeps its own size). `editAs` is the two-cell anchor's
+ * `editAs` (`twoCell`, `oneCell` or `absolute`).
+ */
+export interface SheetDrawingAnchor {
+  readonly from: SheetAnchorPoint;
+  readonly to?: SheetAnchorPoint;
+  readonly editAs?: 'twoCell' | 'oneCell' | 'absolute';
+}
+
+/**
+ * document-kit: a text box (§20.5.2.29 `xdr:sp` with `txBox="1"`, or a plain
+ * rectangle with text) as the xlsx writer writes it: a box, a fill and outline,
+ * and paragraphs of styled runs. Placed by {@link anchor} when given, else at
+ * ({@link xPt}, {@link yPt}) from the grid's top-left.
+ */
+export interface SheetTextBox {
+  readonly anchor?: SheetDrawingAnchor;
+  readonly xPt?: number;
+  readonly yPt?: number;
+  readonly widthPt: number;
+  readonly heightPt: number;
+  readonly paragraphs: ReadonlyArray<SheetTextParagraph>;
+  /** §20.1.9.18 preset geometry; absent ⇒ `rect`. */
+  readonly geometry?: string;
+  /** Solid fill, 6-hex; absent ⇒ no fill. */
+  readonly fillHex?: string;
+  /** Outline colour, 6-hex; absent ⇒ no outline. */
+  readonly lineHex?: string;
+  readonly lineWidthPt?: number;
+  readonly verticalAnchor?: 'top' | 'middle' | 'bottom';
+  /** Inner margins in points (Excel's defaults are 7.2 left/right, 3.6 top/bottom). */
+  readonly insetsPt?: { readonly left?: number; readonly top?: number; readonly right?: number; readonly bottom?: number };
+  /** `false` ⇒ the text runs on one line (`wrap="none"`). */
+  readonly wrap?: boolean;
+  readonly name?: string;
+  /** §20.5.2.3 `fPrintsWithSheet="0"` — shown in the window, left off the paper. */
+  readonly screenOnly?: true;
+  /** §20.5.2.3 `fLocksWithSheet` — false lets a user move the box on a protected sheet. */
+  readonly locked?: boolean;
+}
+
+/** document-kit: one paragraph of a {@link SheetTextBox}. */
+export interface SheetTextParagraph {
+  readonly runs: ReadonlyArray<SheetRichRun>;
+  readonly align?: 'left' | 'center' | 'right' | 'justify';
+}
 
 /**
  * §20.5 SpreadsheetDrawingML — a chart frame anchored over a sheet's grid,
@@ -36,6 +99,8 @@ export interface SheetChartRef {
    * window shows it, a print leaves it out.
    */
   readonly screenOnly?: true;
+  /** document-kit: the cells the frame is pinned to, as the file says; the writer keeps it. */
+  readonly anchor?: SheetDrawingAnchor;
 }
 
 /**
@@ -55,6 +120,11 @@ export interface SheetImageRef {
    * window shows it, a print leaves it out.
    */
   readonly screenOnly?: true;
+  /** document-kit: the cells the picture is pinned to, as the file says; the writer keeps it. */
+  readonly anchor?: SheetDrawingAnchor;
+  /** document-kit: §20.5.2.8 `cNvPr name` / `descr` — the picture's name and alternative text. */
+  readonly name?: string;
+  readonly altText?: string;
 }
 
 /** One item (label + selection state) in a {@link SheetSlicer}. */
@@ -205,6 +275,8 @@ export interface Sheet {
    * it; the paginated projection skips it, as Excel and LibreOffice do.
    */
   readonly hidden?: boolean;
+  /** document-kit: §18.2.19 `state="veryHidden"` — hidden so that only a macro can show it again. */
+  readonly veryHidden?: boolean;
   /**
    * The grid + per-sheet geometry exactly as parsed: cells, columns, rows,
    * merges, dimensions, pageSetup/printOptions, manual breaks, drawingRelId.
@@ -216,6 +288,12 @@ export interface Sheet {
   readonly images?: ReadonlyArray<SheetImageRef>;
   /** Drawing shapes on this sheet (E-SHEET W2), fully resolved + anchor-ordered. */
   readonly shapes?: ReadonlyArray<ShapeBlock>;
+  /**
+   * document-kit: text boxes for the xlsx writer, given by a builder. (A read
+   * workbook's drawn shapes are in {@link shapes}; the writer writes those with
+   * text as text boxes too.)
+   */
+  readonly textBoxes?: ReadonlyArray<SheetTextBox>;
   /**
    * The indexes into {@link shapes} of those that do not print with the sheet
    * (§20.5.2.3 `fPrintsWithSheet="0"`): a window shows them, paper does not.
@@ -275,6 +353,15 @@ export interface SheetDoc {
   readonly date1904: boolean;
   /** Parsed charts keyed by part path (SheetChartRef.chartPartPath). */
   readonly chartData?: ReadonlyMap<string, Chart>;
+  /**
+   * document-kit: chart parts as XML, keyed like {@link chartData}. The xlsx
+   * writer writes one of these as it stands instead of re-serializing the
+   * parsed chart, which keeps its cell references, axes, markers and line
+   * styles. The reader fills it with each chart part as read; a builder fills
+   * it with the charts it writes. Remove an entry to have the writer
+   * serialize {@link chartData} instead.
+   */
+  readonly chartParts?: ReadonlyMap<string, string>;
   /** Content-addressed binary resources (sheet images). */
   readonly resources: ResourceStore;
   /** Document metadata from docProps/core.xml. */
@@ -298,4 +385,49 @@ export interface SheetDoc {
    * image. The projection reports them.
    */
   readonly metafilePictures?: number;
+  /**
+   * document-kit: §18.2.2 `<calcPr>` — how Excel calculates. `fullCalcOnLoad`
+   * makes it recalculate every formula when the file opens, which a writer that
+   * does not calculate (this one) wants whenever it writes a formula.
+   */
+  readonly calcProperties?: WorkbookCalcProperties;
+  /** document-kit: §18.2.29 `<workbookProtection>` — the workbook's structure and windows locked. */
+  readonly workbookProtection?: WorkbookProtection;
+  /** document-kit: §18.2.30 `<workbookView activeTab>` — the sheet shown when the file opens (0-based). */
+  readonly activeTab?: number;
+  /**
+   * document-kit: the workbook's theme part (`xl/theme/theme1.xml`) as read,
+   * byte for byte. The writer writes it back; without one it writes a default
+   * Office theme.
+   */
+  readonly themePart?: Uint8Array;
+  /** document-kit: `docProps/app.xml` — the application and company. */
+  readonly appProperties?: WorkbookAppProperties;
+  /**
+   * document-kit: parts of the source package nothing in this tree models
+   * (pivot caches, slicers, macros, custom XML, …), listed by the reader so a
+   * writer can report what it leaves behind.
+   */
+  readonly unmodelledParts?: ReadonlyArray<string>;
+}
+
+/** document-kit: §18.2.2 `<calcPr>`. */
+export interface WorkbookCalcProperties {
+  readonly fullCalcOnLoad?: boolean;
+  readonly calcId?: number;
+  readonly calcMode?: 'auto' | 'manual' | 'autoNoTable';
+}
+
+/** document-kit: §18.2.29 `<workbookProtection>`. */
+export interface WorkbookProtection {
+  readonly lockStructure?: boolean;
+  readonly lockWindows?: boolean;
+  readonly password?: ProtectionPassword;
+}
+
+/** document-kit: `docProps/app.xml` (Extended Properties). */
+export interface WorkbookAppProperties {
+  readonly application?: string;
+  readonly company?: string;
+  readonly manager?: string;
 }

@@ -6,6 +6,7 @@ import { XMLParser } from 'fast-xml-parser';
 
 import type {
   CellType,
+  FormulaDataTable,
   CfOperator,
   CfRule,
   CfRuleAboveAverage,
@@ -32,9 +33,13 @@ import type {
   OleObjectRef,
   ParsedSparkline,
   ParsedWorksheet,
+  ProtectedRange,
+  ProtectionPassword,
   RowHeight,
   RowStyle,
   SheetPane,
+  SheetProtection,
+  SheetViewSettings,
   SparklineKind,
   TimePeriodKind,
   WorksheetCell,
@@ -142,7 +147,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
       indexed: INDEXED_COLORS,
     }),
   ];
-  const dataValidations = parseDataValidations(wsObj);
+  const dataValidations = [...parseDataValidations(wsObj), ...parseX14DataValidations(wsObj)];
   const hyperlinks = parseHyperlinks(wsObj);
   const headerFooter = parseHeaderFooter(wsObj);
   const formControls = parseFormControls(wsObj);
@@ -150,6 +155,11 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
   const sparklines = parseSparklines(wsObj);
   const tablePartRelIds = parseTableParts(wsObj);
   const sheetFormat = parseSheetFormatPr(wsObj);
+  // document-kit: the settings the xlsx writer writes back.
+  const sheetView = parseSheetViewSettings(wsObj);
+  const tabColorHex = parseTabColor(wsObj, theme);
+  const protection = parseSheetProtection(wsObj);
+  const protectedRanges = parseProtectedRanges(wsObj);
   const printModel = {
     ...sheetFormat,
     ...(pageMargins ? { pageMargins } : {}),
@@ -172,6 +182,10 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     ...(oleObjects.length > 0 ? { oleObjects } : {}),
     ...(sparklines.length > 0 ? { sparklines } : {}),
     ...(tablePartRelIds.length > 0 ? { tablePartRelIds } : {}),
+    ...(sheetView ? { sheetView } : {}),
+    ...(tabColorHex ? { tabColorHex } : {}),
+    ...(protection ? { protection } : {}),
+    ...(protectedRanges.length > 0 ? { protectedRanges } : {}),
   };
   const sheetData = wsObj['sheetData'];
   if (!sheetData || typeof sheetData !== 'object') {
@@ -238,6 +252,129 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     ...(rowStyles.length > 0 ? { rowStyles } : {}),
     ...printModel,
   };
+}
+
+// document-kit: §18.3.1.87 `<sheetView>` — the first view's window settings
+// beyond the gridlines, direction and pane (read above): what the xlsx writer
+// writes back so a workbook opens as it was left.
+function firstSheetView(ws: Record<string, unknown>): Record<string, unknown> | undefined {
+  const views = asObjectNode(ws['sheetViews']);
+  if (!views) return undefined;
+  const raw = views['sheetView'];
+  return asObjectNode(Array.isArray(raw) ? raw[0] : raw);
+}
+
+function parseSheetViewSettings(ws: Record<string, unknown>): SheetViewSettings | undefined {
+  const view = firstSheetView(ws);
+  if (!view) return undefined;
+  const out: { -readonly [K in keyof SheetViewSettings]: SheetViewSettings[K] } = {};
+  const zoom = parseNumericAttr(view, 'zoomScale');
+  if (zoom !== undefined && zoom >= 10 && zoom <= 400) out.zoomScale = zoom;
+  const mode = strAttr(view, 'view');
+  if (mode === 'pageBreakPreview' || mode === 'pageLayout' || mode === 'normal') out.view = mode;
+  const off = (key: string): boolean => {
+    const raw = strAttr(view, key);
+    return raw === '0' || raw === 'false';
+  };
+  if (off('showRowColHeaders')) out.showRowColHeaders = false;
+  if (off('showZeros')) out.showZeros = false;
+  if (boolAttr(view, 'tabSelected')) out.tabSelected = true;
+  const topLeft = strAttr(view, 'topLeftCell');
+  if (topLeft) out.topLeftCell = topLeft;
+  const selRaw = view['selection'];
+  const sels = toArray(selRaw);
+  // The selection in the pane that has the cursor: the last one Excel writes.
+  const sel = asObjectNode(sels[sels.length - 1]);
+  if (sel) {
+    const active = strAttr(sel, 'activeCell');
+    const sqref = strAttr(sel, 'sqref');
+    if (active) out.activeCell = active;
+    if (sqref) out.selection = sqref;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+// document-kit: §18.3.1.93 `<sheetPr><tabColor>` — the tab's colour.
+function parseTabColor(ws: Record<string, unknown>, theme?: ThemePalette): string | undefined {
+  const tab = asObjectNode(asObjectNode(ws['sheetPr'])?.['tabColor']);
+  if (!tab) return undefined;
+  return workbookColorHex(tab, { ...(theme ? { theme } : {}), indexed: INDEXED_COLORS });
+}
+
+// document-kit: §18.2.29 / §18.3.1.85 — a hashed password, agile or legacy.
+function parsePassword(obj: Record<string, unknown>): ProtectionPassword | undefined {
+  const algorithmName = strAttr(obj, 'algorithmName');
+  const hashValue = strAttr(obj, 'hashValue');
+  const saltValue = strAttr(obj, 'saltValue');
+  const spinCount = parseNumericAttr(obj, 'spinCount');
+  const legacy = strAttr(obj, 'password');
+  const out = {
+    ...(algorithmName ? { algorithmName } : {}),
+    ...(hashValue ? { hashValue } : {}),
+    ...(saltValue ? { saltValue } : {}),
+    ...(spinCount !== undefined ? { spinCount } : {}),
+    ...(legacy ? { legacy } : {}),
+  };
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+const SHEET_PROTECTION_FLAGS = [
+  'sheet',
+  'objects',
+  'scenarios',
+  'formatCells',
+  'formatColumns',
+  'formatRows',
+  'insertColumns',
+  'insertRows',
+  'insertHyperlinks',
+  'deleteColumns',
+  'deleteRows',
+  'selectLockedCells',
+  'sort',
+  'autoFilter',
+  'pivotTables',
+  'selectUnlockedCells',
+] as const;
+
+// document-kit: §18.3.1.85 `<sheetProtection>` — every flag as written (true
+// or false), so the writer states exactly what the file stated.
+function parseSheetProtection(ws: Record<string, unknown>): SheetProtection | undefined {
+  const node = asObjectNode(ws['sheetProtection']);
+  if (!node) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const flag of SHEET_PROTECTION_FLAGS) {
+    const raw = strAttr(node, flag);
+    if (raw !== undefined) out[flag] = raw === '1' || raw === 'true';
+  }
+  const password = parsePassword(node);
+  if (password) out['password'] = password;
+  return Object.keys(out).length > 0 ? (out as SheetProtection) : undefined;
+}
+
+// document-kit: §18.3.1.70/.71 `<protectedRanges><protectedRange name sqref>`.
+function parseProtectedRanges(ws: Record<string, unknown>): Array<ProtectedRange> {
+  const node = asObjectNode(ws['protectedRanges']);
+  if (!node) return [];
+  const out: Array<ProtectedRange> = [];
+  for (const item of toArray(node['protectedRange'])) {
+    const obj = asObjectNode(item);
+    if (!obj) continue;
+    const name = strAttr(obj, 'name');
+    const sqref = strAttr(obj, 'sqref');
+    if (!name || !sqref) continue;
+    const ranges = parseSqref(sqref);
+    if (ranges.length === 0) continue;
+    const password = parsePassword(obj);
+    const securityDescriptor = strAttr(obj, 'securityDescriptor');
+    out.push({
+      name,
+      ranges,
+      ...(password ? { password } : {}),
+      ...(securityDescriptor ? { securityDescriptor } : {}),
+    });
+  }
+  return out;
 }
 
 function parseRowIndex(obj: Record<string, unknown>): number | undefined {
@@ -455,6 +592,7 @@ function parseNumericAttr(obj: Record<string, unknown>, key: string): number | u
  * a definite height; text metrics do not get a vote.
  */
 function parseSheetFormatPr(ws: Record<string, unknown>): {
+  customDefaultRowHeight?: boolean;
   defaultRowHeightPt?: number;
   defaultColWidthChars?: number;
   baseColWidthChars?: number;
@@ -465,7 +603,9 @@ function parseSheetFormatPr(ws: Record<string, unknown>): {
   const height = parseNumericAttr(obj, 'defaultRowHeight');
   const width = parseNumericAttr(obj, 'defaultColWidth');
   const base = parseNumericAttr(obj, 'baseColWidth');
+  const customHeight = boolAttr(obj, 'customHeight');
   return {
+    ...(customHeight ? { customDefaultRowHeight: true } : {}),
     ...(height !== undefined && height > 0 ? { defaultRowHeightPt: height } : {}),
     ...(width !== undefined && width > 0 ? { defaultColWidthChars: width } : {}),
     ...(base !== undefined && base > 0 ? { baseColWidthChars: base } : {}),
@@ -508,9 +648,13 @@ function parseColumns(ws: Record<string, unknown>): Array<ColumnWidth> {
     const min = Number(strAttr(obj, 'min'));
     const max = Number(strAttr(obj, 'max'));
     const width = Number(strAttr(obj, 'width'));
+    const hidden = boolAttr(obj, 'hidden');
     if (Number.isFinite(min) && Number.isFinite(max) && Number.isFinite(width)) {
-      const hidden = boolAttr(obj, 'hidden');
       out.push({ min, max, widthChars: width, ...(hidden ? { hidden } : {}) });
+    } else if (hidden && Number.isFinite(min) && Number.isFinite(max)) {
+      // document-kit: a hidden column needs no width (Excel writes none when
+      // it hides a column it never resized), and dropping it showed the column.
+      out.push({ min, max, widthChars: 0, hidden });
     }
   }
   return out;
@@ -766,6 +910,56 @@ function parseDataValidations(ws: Record<string, unknown>): Array<DataValidation
   return out;
 }
 
+// document-kit: the 2010 extension's `<x14:dataValidations>` in the
+// worksheet's `extLst`. Excel writes a validation there when its list (or
+// bound) refers to another sheet: `<x14:formula1><xm:f>Codes!$A$1:$A$9</xm:f>`
+// and `<xm:sqref>` in place of the attribute. removeNSPrefix reads the tags
+// plainly. They come back as ordinary validations; the writer chooses the form.
+function parseX14DataValidations(ws: Record<string, unknown>): Array<DataValidation> {
+  const out: Array<DataValidation> = [];
+  for (const ext of toArray(asObjectNode(ws['extLst'])?.['ext'])) {
+    const node = asObjectNode(asObjectNode(ext)?.['dataValidations']);
+    if (!node) continue;
+    for (const dv of toArray(node['dataValidation'])) {
+      const obj = asObjectNode(dv);
+      if (!obj) continue;
+      const sqref = formulaText(obj['sqref']);
+      if (!sqref) continue;
+      const ranges = parseSqref(sqref);
+      if (ranges.length === 0) continue;
+      const typeRaw = strAttr(obj, 'type');
+      const type: DataValidationType =
+        typeRaw && DV_TYPES.has(typeRaw) ? (typeRaw as DataValidationType) : 'none';
+      const operator = strAttr(obj, 'operator');
+      const errorStyle = strAttr(obj, 'errorStyle');
+      const formula1 = formulaText(asObjectNode(obj['formula1'])?.['f']);
+      const formula2 = formulaText(asObjectNode(obj['formula2'])?.['f']);
+      const promptTitle = strAttr(obj, 'promptTitle');
+      const prompt = strAttr(obj, 'prompt');
+      const errorTitle = strAttr(obj, 'errorTitle');
+      const error = strAttr(obj, 'error');
+      out.push({
+        type,
+        ranges,
+        ...(operator !== undefined ? { operator } : {}),
+        ...(boolAttr(obj, 'allowBlank') ? { allowBlank: true } : {}),
+        ...(boolAttr(obj, 'showDropDown') ? { showDropDown: true } : {}),
+        ...(boolAttr(obj, 'showInputMessage') ? { showInputMessage: true } : {}),
+        ...(boolAttr(obj, 'showErrorMessage') ? { showErrorMessage: true } : {}),
+        ...(errorStyle !== undefined ? { errorStyle } : {}),
+        ...(formula1 !== undefined ? { formula1 } : {}),
+        ...(formula2 !== undefined ? { formula2 } : {}),
+        ...(promptTitle !== undefined ? { promptTitle } : {}),
+        ...(prompt !== undefined ? { prompt } : {}),
+        ...(errorTitle !== undefined ? { errorTitle } : {}),
+        ...(error !== undefined ? { error } : {}),
+        extended: true,
+      });
+    }
+  }
+  return out;
+}
+
 function boolAttr(obj: Record<string, unknown>, key: string): boolean {
   const raw = strAttr(obj, key);
   return raw === '1' || raw === 'true';
@@ -779,10 +973,32 @@ function parseHeaderFooter(ws: Record<string, unknown>): HeaderFooter | undefine
   if (!node) return undefined;
   const oddHeader = formulaText(node['oddHeader']);
   const oddFooter = formulaText(node['oddFooter']);
-  if (!oddHeader && !oddFooter) return undefined;
+  // document-kit: the even and first-page variants and their switches, which
+  // the xlsx writer writes back (the print model still sets the odd pair).
+  const evenHeader = formulaText(node['evenHeader']);
+  const evenFooter = formulaText(node['evenFooter']);
+  const firstHeader = formulaText(node['firstHeader']);
+  const firstFooter = formulaText(node['firstFooter']);
+  const differentOddEven = boolAttr(node, 'differentOddEven');
+  const differentFirst = boolAttr(node, 'differentFirst');
+  const off = (key: string): boolean => {
+    const raw = strAttr(node, key);
+    return raw === '0' || raw === 'false';
+  };
+  if (!oddHeader && !oddFooter && !evenHeader && !evenFooter && !firstHeader && !firstFooter) {
+    return undefined;
+  }
   return {
     ...(oddHeader ? { oddHeader } : {}),
     ...(oddFooter ? { oddFooter } : {}),
+    ...(evenHeader ? { evenHeader } : {}),
+    ...(evenFooter ? { evenFooter } : {}),
+    ...(firstHeader ? { firstHeader } : {}),
+    ...(firstFooter ? { firstFooter } : {}),
+    ...(differentOddEven ? { differentOddEven } : {}),
+    ...(differentFirst ? { differentFirst } : {}),
+    ...(off('scaleWithDoc') ? { scaleWithDoc: false } : {}),
+    ...(off('alignWithMargins') ? { alignWithMargins: false } : {}),
   };
 }
 
@@ -1348,7 +1564,7 @@ function parseCell(c: unknown, fallbackRow: number, fallbackCol: number): Worksh
     row: address.row,
     type,
     ...(vm !== undefined && Number.isInteger(vm) && vm > 0 ? { valueMetadataIndex: vm } : {}),
-    ...cellFormula(obj['f']),
+    ...cellFormula(obj['f'], strAttr(obj, 'cm')),
   } as const;
   if (type === 'inlineStr') {
     const is = obj['is'];
@@ -1373,16 +1589,48 @@ function parseCell(c: unknown, fallbackRow: number, fallbackCol: number): Worksh
 }
 
 // document-kit: §18.3.1.40 `<f>` — the formula text (no leading `=`) and, for
-// a shared formula, its group index. An array or data-table formula keeps its
-// text; only the cached `<v>` is read for rendering, so nothing else changes.
-function cellFormula(f: unknown): { formula?: string; sharedFormula?: number } {
+// a shared formula, its group index; for an array formula its kind and range,
+// and whether it spills (§18.3.1.4 `cm`, the dynamic-array cell metadata Excel
+// writes on every spilling formula); for a data table its inputs. Only the
+// cached `<v>` is read for rendering, so nothing else changes.
+function cellFormula(
+  f: unknown,
+  cm: string | undefined,
+): {
+  formula?: string;
+  sharedFormula?: number;
+  formulaType?: 'array' | 'dataTable';
+  formulaRef?: string;
+  dynamicArray?: true;
+  dataTable?: FormulaDataTable;
+} {
   if (f === undefined || f === null) return {};
   const text = textOf(f).trim();
   const obj = typeof f === 'object' ? (f as Record<string, unknown>) : undefined;
-  const si = obj && strAttr(obj, 't') === 'shared' ? Number(strAttr(obj, 'si')) : Number.NaN;
+  const t = obj ? strAttr(obj, 't') : undefined;
+  const si = obj && t === 'shared' ? Number(strAttr(obj, 'si')) : Number.NaN;
+  const ref = obj ? strAttr(obj, 'ref') : undefined;
+  const formulaType = t === 'array' || t === 'dataTable' ? t : undefined;
+  let dataTable: FormulaDataTable | undefined;
+  if (t === 'dataTable' && obj) {
+    const r1 = strAttr(obj, 'r1');
+    const r2 = strAttr(obj, 'r2');
+    dataTable = {
+      ...(r1 !== undefined ? { r1 } : {}),
+      ...(r2 !== undefined ? { r2 } : {}),
+      ...(boolAttr(obj, 'dt2D') ? { dt2D: true } : {}),
+      ...(boolAttr(obj, 'dtr') ? { dtr: true } : {}),
+      ...(boolAttr(obj, 'del1') ? { del1: true } : {}),
+      ...(boolAttr(obj, 'del2') ? { del2: true } : {}),
+    };
+  }
   return {
     ...(text !== '' ? { formula: text.replace(/^=/, '') } : {}),
     ...(Number.isInteger(si) && si >= 0 ? { sharedFormula: si } : {}),
+    ...(formulaType ? { formulaType } : {}),
+    ...(ref !== undefined && (formulaType !== undefined || t === 'shared') ? { formulaRef: ref } : {}),
+    ...(formulaType === 'array' && cm !== undefined && cm !== '0' ? { dynamicArray: true as const } : {}),
+    ...(dataTable ? { dataTable } : {}),
   };
 }
 

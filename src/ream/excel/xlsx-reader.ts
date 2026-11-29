@@ -154,7 +154,8 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const pkg = OpcPackage.open(xlsx);
   const workbookData = pkg.getPart(WORKBOOK_PART);
   if (!workbookData) throw new Error('Not a valid xlsx: missing xl/workbook.xml');
-  const { sheets, date1904, definedNames } = parseWorkbook(workbookData);
+  const { sheets, date1904, definedNames, calcProperties, workbookProtection, activeTab } =
+    parseWorkbook(workbookData);
   if (sheets.length === 0) throw new Error('xlsx has no sheets');
 
   const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
@@ -197,6 +198,8 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   // theme-backed resolver mirrors the docx reader's so schemeClr references in
   // charts resolve to the workbook's actual accents.
   const chartData = new Map<string, Chart>();
+  // document-kit: each chart part's own XML, for the xlsx writer (see SheetDoc.chartParts).
+  const chartParts = new Map<string, string>();
   // Content-addressed store for sheet pictures (W1); populated below as anchors
   // resolve, then handed to the SheetDoc so the renderer can fetch image bytes.
   const resources = new ResourceStore();
@@ -286,6 +289,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
               ? parseChart(chartXml, resolveColor, undefined, chartText)
               : null;
             if (!parsed) continue;
+            if (chartXml) chartParts.set(ref.chartPartPath, new TextDecoder().decode(chartXml));
             chartData.set(
               ref.chartPartPath,
               withChartColorStyle(parsed, pkg, ref.chartPartPath, resolveColor),
@@ -298,6 +302,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             xPt: ref.xPt,
             yPt: ref.yPt,
             ...(ref.screenOnly ? { screenOnly: true as const } : {}),
+            ...(ref.anchor ? { anchor: ref.anchor } : {}),
           });
         }
         for (const pic of pictures) {
@@ -314,6 +319,9 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             xPt: pic.xPt,
             yPt: pic.yPt,
             ...(pic.screenOnly ? { screenOnly: true as const } : {}),
+            ...(pic.anchor ? { anchor: pic.anchor } : {}),
+            ...(pic.name ? { name: pic.name } : {}),
+            ...(pic.altText ? { altText: pic.altText } : {}),
           });
         }
         // §20.5.2.30 xdr:sp shapes (W2). The shared DrawingML readers need the
@@ -447,6 +455,16 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
         });
       }
       if (resolvedLinks.length > 0) hyperlinks = resolvedLinks;
+      // document-kit: the external address on the raw link too, so the xlsx
+      // writer can write every link — external and in-workbook — in its order.
+      worksheet = {
+        ...worksheet,
+        hyperlinks: worksheet.hyperlinks.map((h) => {
+          if (h.relId === undefined) return h;
+          const rel = wsRels.find((r) => r.id === h.relId);
+          return rel && rel.targetMode === 'External' && rel.target ? { ...h, target: rel.target } : h;
+        }),
+      };
     }
 
     // §18.7 cell comments / notes (W7): legacy xl/comments and modern threaded
@@ -584,6 +602,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     sheetsOut.push({
       name: sheet.name,
       ...(sheet.hidden ? { hidden: true } : {}),
+      ...(sheet.veryHidden ? { veryHidden: true } : {}),
       grid,
       ...(charts.length > 0 ? { charts } : {}),
       ...(images.length > 0 ? { images } : {}),
@@ -644,6 +663,12 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const coreData = pkg.getPart(CORE_PROPS_PART);
   const coreProps = coreData ? parseCoreProperties(coreData) : undefined;
   const info = infoFromCore(coreProps);
+  // document-kit: what the xlsx writer writes back — the theme part as it is,
+  // the app properties — and the parts nothing here models, for its loss report.
+  const themePart = themePartOf(pkg, workbookRels);
+  const appData = pkg.getPart(APP_PROPS_PART);
+  const appProperties = appData ? parseAppProperties(appData) : undefined;
+  const unmodelledParts = pkg.listParts().filter((p) => UNMODELLED_PART.test(p)).sort();
 
   return {
     kind: 'sheet',
@@ -656,12 +681,67 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     definedNames,
     date1904,
     ...(chartData.size > 0 ? { chartData } : {}),
+    ...(chartParts.size > 0 ? { chartParts } : {}),
     resources,
     themePalette,
     ...(embeddedObjects > 0 ? { embeddedObjects } : {}),
     ...(metafilePictures > 0 ? { metafilePictures } : {}),
     ...(info ? { info } : {}),
+    ...(calcProperties ? { calcProperties } : {}),
+    ...(workbookProtection ? { workbookProtection } : {}),
+    ...(activeTab !== undefined ? { activeTab } : {}),
+    ...(themePart ? { themePart } : {}),
+    ...(appProperties ? { appProperties } : {}),
+    ...(unmodelledParts.length > 0 ? { unmodelledParts } : {}),
   };
+}
+
+// document-kit: parts of a package the SheetDoc does not model. Comments and
+// controls are read for display but not written back, so they are here too.
+const UNMODELLED_PART =
+  /^(xl\/(vbaProject\.bin|pivotTables\/|pivotCache\/|slicers\/|slicerCaches\/|timelines\/|timelineCaches\/|externalLinks\/|connections\.xml|queryTables\/|ctrlProps\/|activeX\/|embeddings\/|comments\d*\.xml|threadedComments\/|persons\/|richData\/|customProperty|webextensions\/|model\/|printerSettings\/|diagrams\/|charts\/(?:_rels\/)?(?:style|colors)\d*\.xml|drawings\/vmlDrawing)|customXml\/|docProps\/custom\.xml)/i;
+
+const APP_PROPS_PART = 'docProps/app.xml';
+
+function themePartOf(
+  pkg: OpcPackage,
+  workbookRels: ReadonlyArray<Relationship>,
+): Uint8Array | undefined {
+  for (const rel of workbookRels) {
+    if (!isOoxmlRel(rel.type, 'theme')) continue;
+    return pkg.resolveRelatedPart(WORKBOOK_PART, rel)?.data;
+  }
+  return undefined;
+}
+
+// docProps/app.xml — three plain text elements; a regex is enough.
+function parseAppProperties(
+  data: Uint8Array,
+): { application?: string; company?: string; manager?: string } | undefined {
+  const xml = new TextDecoder().decode(data);
+  const pick = (tag: string): string | undefined => {
+    const m = new RegExp(`<(?:\\w+:)?${tag}>([^<]*)</(?:\\w+:)?${tag}>`).exec(xml);
+    const v = m?.[1]?.trim();
+    return v ? unescapeXml(v) : undefined;
+  };
+  const application = pick('Application');
+  const company = pick('Company');
+  const manager = pick('Manager');
+  const out = {
+    ...(application ? { application } : {}),
+    ...(company ? { company } : {}),
+    ...(manager ? { manager } : {}),
+  };
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function unescapeXml(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
 }
 
 // Theme palette: the workbook's theme part merged over the built-in Office

@@ -2,7 +2,7 @@
   "name": "document-kit",
   "version": "0.1.0",
   "private": true,
-  "description": "Shared document framework: one block model, Word output, client-side layout to PDF and page pictures, and Word template filling. Runs entirely in the browser.",
+  "description": "Shared document framework: one block model, Word output, client-side layout to PDF and page pictures, Word template filling, and Excel workbooks built from data. Runs entirely in the browser.",
   "type": "module",
   "license": "MIT",
   "sideEffects": false,
@@ -42,6 +42,10 @@
       "types": "./dist/types/ream/index.d.ts",
       "import": "./dist/ream.js"
     },
+    "./xlsx": {
+      "types": "./dist/types/xlsx/index.d.ts",
+      "import": "./dist/xlsx.js"
+    },
     "./fonts/*": "./fonts/*",
     "./package.json": "./package.json",
     "./diagrams": {
@@ -60,7 +64,8 @@
     "NOTICE-*.md",
     "README.md",
     "examples/diagrams",
-    "docs/diagrams.md"
+    "docs/diagrams.md",
+    "docs/xlsx.md"
   ],
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json && tsc -p src/template/tsconfig.build.json && tsc -p src/recipe/tsconfig.build.json",

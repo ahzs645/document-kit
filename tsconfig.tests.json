@@ -4,6 +4,6 @@
   // upstream style and are checked by running them.
   "extends": "./tsconfig.json",
   "compilerOptions": { "types": ["node"], "lib": ["ES2022", "WebWorker"] },
-  "include": ["src/**/*.ts", "tests/model/**/*.ts", "tests/docx/**/*.ts", "tests/layout/**/*.ts"],
+  "include": ["src/**/*.ts", "tests/model/**/*.ts", "tests/docx/**/*.ts", "tests/layout/**/*.ts", "tests/xlsx/**/*.ts"],
   "exclude": ["node_modules", "dist", "src/template", "src/recipe"]
 }

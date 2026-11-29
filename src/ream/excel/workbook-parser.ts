@@ -4,7 +4,8 @@
 
 import { XMLParser } from 'fast-xml-parser';
 
-import type { DefinedName } from '../core/spreadsheet-model';
+import type { DefinedName, ProtectionPassword } from '../core/spreadsheet-model';
+import type { WorkbookCalcProperties, WorkbookProtection } from '../core/ir/sheet';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -43,6 +44,8 @@ export interface SheetReference {
    * Excel and LibreOffice print only visible sheets.
    */
   readonly hidden?: boolean;
+  /** document-kit: `state="veryHidden"` — only a macro can show the tab again. */
+  readonly veryHidden?: boolean;
 }
 
 // DefinedName (the workbook's named ranges — print areas/titles ride these)
@@ -60,6 +63,10 @@ export interface ParsedWorkbook {
   readonly date1904: boolean;
   /** §18.2.5 workbook defined names (print areas/titles, named ranges). */
   readonly definedNames: ReadonlyArray<DefinedName>;
+  /** document-kit: §18.2.2 `<calcPr>`, §18.2.29 `<workbookProtection>`, §18.2.30 `activeTab`. */
+  readonly calcProperties?: WorkbookCalcProperties;
+  readonly workbookProtection?: WorkbookProtection;
+  readonly activeTab?: number;
 }
 
 /**
@@ -78,7 +85,8 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
   const date1904 = parseDate1904(wbObj);
   const definedNames = parseDefinedNames(wbObj);
   const sheets = wbObj['sheets'];
-  if (!sheets || typeof sheets !== 'object') return { sheets: [], date1904, definedNames };
+  const extras = parseWorkbookExtras(wbObj);
+  if (!sheets || typeof sheets !== 'object') return { sheets: [], date1904, definedNames, ...extras };
   const sheetRaw = (sheets as Record<string, unknown>)['sheet'];
   const items = Array.isArray(sheetRaw) ? sheetRaw : sheetRaw !== undefined ? [sheetRaw] : [];
   const out: Array<SheetReference> = [];
@@ -91,9 +99,77 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     if (!name || !rId) continue;
     const state = strAttr(obj, 'state');
     const hidden = state === 'hidden' || state === 'veryHidden';
-    out.push({ name, sheetId: sheetId ?? '', relationshipId: rId, ...(hidden ? { hidden } : {}) });
+    out.push({
+      name,
+      sheetId: sheetId ?? '',
+      relationshipId: rId,
+      ...(hidden ? { hidden } : {}),
+      ...(state === 'veryHidden' ? { veryHidden: true } : {}),
+    });
   }
-  return { sheets: out, date1904, definedNames };
+  return { sheets: out, date1904, definedNames, ...extras };
+}
+
+// document-kit: the workbook settings the xlsx writer writes back.
+function parseWorkbookExtras(wbObj: Record<string, unknown>): {
+  calcProperties?: WorkbookCalcProperties;
+  workbookProtection?: WorkbookProtection;
+  activeTab?: number;
+} {
+  const out: {
+    calcProperties?: WorkbookCalcProperties;
+    workbookProtection?: WorkbookProtection;
+    activeTab?: number;
+  } = {};
+  const calc = asObj(wbObj['calcPr']);
+  if (calc) {
+    const calcId = Number(strAttr(calc, 'calcId'));
+    const mode = strAttr(calc, 'calcMode');
+    const full = strAttr(calc, 'fullCalcOnLoad');
+    const props = {
+      ...(full === '1' || full === 'true' ? { fullCalcOnLoad: true } : {}),
+      ...(Number.isInteger(calcId) && calcId > 0 ? { calcId } : {}),
+      ...(mode === 'manual' || mode === 'autoNoTable' || mode === 'auto'
+        ? { calcMode: mode as 'manual' | 'autoNoTable' | 'auto' }
+        : {}),
+    };
+    if (Object.keys(props).length > 0) out.calcProperties = props;
+  }
+  const prot = asObj(wbObj['workbookProtection']);
+  if (prot) {
+    const flag = (k: string): boolean => {
+      const raw = strAttr(prot, k);
+      return raw === '1' || raw === 'true';
+    };
+    const spin = Number(strAttr(prot, 'workbookSpinCount'));
+    const password: Record<string, unknown> = {};
+    const alg = strAttr(prot, 'workbookAlgorithmName');
+    const hash = strAttr(prot, 'workbookHashValue');
+    const salt = strAttr(prot, 'workbookSaltValue');
+    const legacy = strAttr(prot, 'workbookPassword');
+    if (alg) password['algorithmName'] = alg;
+    if (hash) password['hashValue'] = hash;
+    if (salt) password['saltValue'] = salt;
+    if (Number.isFinite(spin) && strAttr(prot, 'workbookSpinCount') !== undefined) {
+      password['spinCount'] = spin;
+    }
+    if (legacy) password['legacy'] = legacy;
+    out.workbookProtection = {
+      ...(flag('lockStructure') ? { lockStructure: true } : {}),
+      ...(flag('lockWindows') ? { lockWindows: true } : {}),
+      ...(Object.keys(password).length > 0 ? { password: password as ProtectionPassword } : {}),
+    };
+  }
+  const views = asObj(wbObj['bookViews']);
+  const viewRaw = views?.['workbookView'];
+  const view = asObj(Array.isArray(viewRaw) ? viewRaw[0] : viewRaw);
+  const active = view ? Number(strAttr(view, 'activeTab')) : Number.NaN;
+  if (Number.isInteger(active) && active > 0) out.activeTab = active;
+  return out;
+}
+
+function asObj(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 }
 
 function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {

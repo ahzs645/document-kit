@@ -37,6 +37,35 @@ export interface WorksheetCell {
    * has text and a `ref`), written for the master's position.
    */
   readonly sharedFormula?: number;
+  /**
+   * document-kit: §18.3.1.40 `<f t>` — an array (`array`, a CSE or dynamic-array
+   * formula) or a what-if data table (`dataTable`). Absent ⇒ a normal formula,
+   * or a shared one when {@link sharedFormula} is set.
+   */
+  readonly formulaType?: 'array' | 'dataTable';
+  /**
+   * document-kit: §18.3.1.40 `<f ref>` — the range an array formula fills, or
+   * the range a shared formula's master covers (A1 form, e.g. `B2:B9`).
+   */
+  readonly formulaRef?: string;
+  /**
+   * document-kit: §18.3.1.4 `cm` pointing at the XLDAPR dynamic-array
+   * metadata — the array formula spills (Excel 365) rather than being entered
+   * with Ctrl+Shift+Enter.
+   */
+  readonly dynamicArray?: true;
+  /** document-kit: §18.3.1.40 a data table's inputs (`r1`, `r2`, `dt2D`, `dtr`, `del1`, `del2`). */
+  readonly dataTable?: FormulaDataTable;
+}
+
+/** document-kit: §18.3.1.40 — the attributes of a `t="dataTable"` formula. */
+export interface FormulaDataTable {
+  readonly r1?: string;
+  readonly r2?: string;
+  readonly dt2D?: boolean;
+  readonly dtr?: boolean;
+  readonly del1?: boolean;
+  readonly del2?: boolean;
 }
 
 /** §18.3.1.13 `<col>` — a width (in character units) for the column span `min..max`. */
@@ -184,6 +213,11 @@ export interface ParsedWorksheet {
    * wider, and ignoring it makes the whole grid narrow.
    */
   readonly baseColWidthChars?: number;
+  /**
+   * document-kit: §18.3.1.81 `<sheetFormatPr customHeight>` — the default row
+   * height was set by hand, so Excel keeps it instead of fitting it to the font.
+   */
+  readonly customDefaultRowHeight?: boolean;
   readonly pageMargins?: XlsxPageMargins;
   readonly pageSetup?: XlsxPageSetup;
   /**
@@ -277,6 +311,87 @@ export interface ParsedWorksheet {
    * paper the way the window shows it. Absent ⇒ left to right.
    */
   readonly rightToLeft?: boolean;
+  /**
+   * document-kit: §18.3.1.87 `<sheetView>` — the rest of the window's settings:
+   * zoom, the page-break or page-layout view, headings, zeros, the selected tab
+   * and the cell at the window's top left.
+   */
+  readonly sheetView?: SheetViewSettings;
+  /** document-kit: §18.3.1.93 `<sheetPr><tabColor>` — the sheet tab's colour, 6-hex. */
+  readonly tabColorHex?: string;
+  /** document-kit: §18.3.1.85 `<sheetProtection>` — what a protected sheet still lets a user do. */
+  readonly protection?: SheetProtection;
+  /** document-kit: §18.3.1.71 `<protectedRanges>` — "allow users to edit ranges" on a protected sheet. */
+  readonly protectedRanges?: ReadonlyArray<ProtectedRange>;
+}
+
+/** document-kit: §18.3.1.87 `<sheetView>` attributes beyond the gridlines, direction and pane. */
+export interface SheetViewSettings {
+  /** `zoomScale` — percent, 10..400. */
+  readonly zoomScale?: number;
+  /** `view` — `normal`, `pageBreakPreview` or `pageLayout`. */
+  readonly view?: 'normal' | 'pageBreakPreview' | 'pageLayout';
+  /** `showRowColHeaders` — false hides the row numbers and column letters. */
+  readonly showRowColHeaders?: boolean;
+  /** `showZeros` — false shows a zero value as an empty cell. */
+  readonly showZeros?: boolean;
+  /** `tabSelected` — the sheet's tab is selected. */
+  readonly tabSelected?: boolean;
+  /** `topLeftCell` — the cell at the window's top left (A1 form). */
+  readonly topLeftCell?: string;
+  /** `<selection activeCell sqref>` — the active cell and the selected range (A1 forms). */
+  readonly activeCell?: string;
+  readonly selection?: string;
+}
+
+/**
+ * document-kit: §18.2.29 / §18.3.1.85 — a hashed protection password, as Excel
+ * writes it: the agile hash (`algorithmName`, `hashValue`, `saltValue`,
+ * `spinCount`) or the legacy 16-bit `password` (4 hex digits). The kit never
+ * computes the agile hash; {@link legacyPasswordHash} gives the legacy one.
+ */
+export interface ProtectionPassword {
+  readonly algorithmName?: string;
+  readonly hashValue?: string;
+  readonly saltValue?: string;
+  readonly spinCount?: number;
+  /** The legacy hash, 4 hex digits (`password="CC1A"`). */
+  readonly legacy?: string;
+}
+
+/**
+ * document-kit: §18.3.1.85 `<sheetProtection>`. `sheet` turns protection on;
+ * each other flag, when true, LOCKS that action (the file's own sense — `formatCells`
+ * true means formatting cells is not allowed). Absent flags take Excel's
+ * defaults: objects and scenarios unlocked, selection allowed, the rest locked.
+ */
+export interface SheetProtection {
+  readonly sheet?: boolean;
+  readonly password?: ProtectionPassword;
+  readonly objects?: boolean;
+  readonly scenarios?: boolean;
+  readonly formatCells?: boolean;
+  readonly formatColumns?: boolean;
+  readonly formatRows?: boolean;
+  readonly insertColumns?: boolean;
+  readonly insertRows?: boolean;
+  readonly insertHyperlinks?: boolean;
+  readonly deleteColumns?: boolean;
+  readonly deleteRows?: boolean;
+  readonly selectLockedCells?: boolean;
+  readonly sort?: boolean;
+  readonly autoFilter?: boolean;
+  readonly pivotTables?: boolean;
+  readonly selectUnlockedCells?: boolean;
+}
+
+/** document-kit: §18.3.1.70 `<protectedRange>` — a range users may edit on a protected sheet. */
+export interface ProtectedRange {
+  readonly name: string;
+  readonly ranges: ReadonlyArray<MergedRange>;
+  readonly password?: ProtectionPassword;
+  /** `securityDescriptor` — the Windows users allowed to edit without a password, as written. */
+  readonly securityDescriptor?: string;
 }
 
 /**
@@ -424,8 +539,17 @@ export interface XlsxFont {
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
+  /**
+   * document-kit: §18.18.85 the underline when it is not `single`: `double`,
+   * `singleAccounting` or `doubleAccounting`. Meaningful only with {@link underline}.
+   */
+  readonly underlineStyle?: 'double' | 'singleAccounting' | 'doubleAccounting';
   /** §18.8.37 `<strike/>` — the font is struck through. */
   readonly strike?: boolean;
+  /** document-kit: §18.4.14 `<vertAlign>` — the whole cell's text set as a superscript or subscript. */
+  readonly vertAlign?: 'superscript' | 'subscript';
+  /** document-kit: §18.8.18 `<family>` — the font family class (2 = roman, 3 = swiss, …). */
+  readonly family?: number;
   readonly colorHex?: string;
   /**
    * §18.8.3 — how the `<color>` names the colour, not what it comes to:
@@ -547,6 +671,34 @@ export interface XlsxCellXf {
   readonly applyBorder?: boolean;
   readonly applyAlignment?: boolean;
   readonly alignment?: XlsxCellAlignment;
+  /** document-kit: §18.8.45 `applyProtection`. */
+  readonly applyProtection?: boolean;
+  /**
+   * document-kit: §18.8.33 `<protection locked hidden>` — on a protected sheet a
+   * locked cell cannot be edited and a hidden cell's formula is not shown.
+   * Absent ⇒ locked and not hidden, Excel's default.
+   */
+  readonly protection?: XlsxCellProtection;
+  /** document-kit: §18.8.45 `xfId` — the named cell style (index into `cellStyleXfs`) this format builds on. */
+  readonly xfId?: number;
+  /** document-kit: §18.8.45 `quotePrefix` — the text was typed with a leading apostrophe. */
+  readonly quotePrefix?: boolean;
+}
+
+/** document-kit: §18.8.33 `<protection>`. */
+export interface XlsxCellProtection {
+  readonly locked?: boolean;
+  readonly hidden?: boolean;
+}
+
+/** document-kit: §18.8.7 `<cellStyle>` — a named cell style: its name and its `cellStyleXfs` entry. */
+export interface XlsxNamedCellStyle {
+  readonly name: string;
+  readonly xfId: number;
+  /** §18.8.7 `builtinId` — Excel's own style this is (0 = Normal, 3 = Comma, 4 = Currency, …). */
+  readonly builtinId?: number;
+  readonly customBuiltin?: boolean;
+  readonly hidden?: boolean;
 }
 
 /**
@@ -560,6 +712,13 @@ export interface XlsxStyles {
   readonly fills: ReadonlyArray<XlsxFill>;
   readonly borders: ReadonlyArray<XlsxBorder>;
   readonly cellXfs: ReadonlyArray<XlsxCellXf>;
+  /**
+   * document-kit: §18.8.9 `<cellStyleXfs>` — the formats the named cell styles
+   * stand for. Absent ⇒ one default entry, as the writer has always written.
+   */
+  readonly cellStyleXfs?: ReadonlyArray<XlsxCellXf>;
+  /** document-kit: §18.8.8 `<cellStyles>` — the named cell styles (Normal, Heading 1, …). */
+  readonly cellStyles?: ReadonlyArray<XlsxNamedCellStyle>;
   /**
    * §18.8.10 `<dxfs>` — differential formats referenced by conditional-format
    * rules (E-SHEET SC1); only the properties a dxf sets override the base.
@@ -884,6 +1043,8 @@ export interface HyperlinkRef {
   readonly location?: string;
   readonly display?: string;
   readonly tooltip?: string;
+  /** document-kit: the external address `relId` resolves to, filled in by the reader (and given by a builder). */
+  readonly target?: string;
 }
 
 /**
@@ -896,6 +1057,16 @@ export interface HyperlinkRef {
 export interface HeaderFooter {
   readonly oddHeader?: string;
   readonly oddFooter?: string;
+  /** document-kit: §18.3.1.46 the even-page and first-page variants, and the switches that use them. */
+  readonly evenHeader?: string;
+  readonly evenFooter?: string;
+  readonly firstHeader?: string;
+  readonly firstFooter?: string;
+  readonly differentOddEven?: boolean;
+  readonly differentFirst?: boolean;
+  /** `scaleWithDoc` / `alignWithMargins` — both default true; only an explicit false is kept. */
+  readonly scaleWithDoc?: boolean;
+  readonly alignWithMargins?: boolean;
 }
 
 /**
@@ -1000,4 +1171,11 @@ export interface DataValidation {
   readonly prompt?: string;
   readonly errorTitle?: string;
   readonly error?: string;
+  /**
+   * document-kit: the validation was written in the 2010 extension
+   * (`<x14:dataValidation>` in the worksheet's `extLst`), as Excel writes one
+   * whose list or bound refers to another sheet. The writer keeps that form,
+   * and chooses it for any formula that names another sheet.
+   */
+  readonly extended?: true;
 }

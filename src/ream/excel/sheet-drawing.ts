@@ -7,6 +7,7 @@
 import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '../core/opc';
 import type { ParsedWorksheet } from '../core/spreadsheet-model';
+import type { SheetDrawingAnchor } from '../core/ir/sheet';
 
 import { emuToPt } from '../core/ir';
 import {
@@ -37,6 +38,8 @@ export interface SheetChartRef {
   readonly yPt: number;
   /** Anchor top row (0-based) — used only to order charts on the sheet. */
   readonly anchorRow: number;
+  /** document-kit: the cell anchor as written, for the xlsx writer (absent for an absolute anchor). */
+  readonly anchor?: SheetDrawingAnchor;
   /**
    * §20.5.2.3 `<xdr:clientData fPrintsWithSheet="0">` — on the sheet, not on
    * its paper: the window shows it, a print leaves it out.
@@ -58,6 +61,11 @@ export interface SheetPicture {
   readonly yPt: number;
   /** Anchor top row (0-based) — used only to order pictures on the sheet. */
   readonly anchorRow: number;
+  /** document-kit: the cell anchor as written, for the xlsx writer (absent for an absolute anchor). */
+  readonly anchor?: SheetDrawingAnchor;
+  /** document-kit: §20.5.2.8 `cNvPr name` / `descr`. */
+  readonly name?: string;
+  readonly altText?: string;
   /**
    * §20.5.2.3 `<xdr:clientData fPrintsWithSheet="0">` — on the sheet, not on
    * its paper: the window shows it, a print leaves it out.
@@ -168,6 +176,24 @@ export function parseSheetDrawing(
           : 0;
       if (!onTheSheet(xPt, yPt)) continue;
       const screenOnly = !printsWithSheet(a['clientData']) ? { screenOnly: true as const } : {};
+      // document-kit: the anchor itself, so the xlsx writer pins the frame to
+      // the same cells rather than to a point.
+      const to = kind === 'twoCellAnchor' ? cellMarker(a['to']) : undefined;
+      const editAsRaw = a['@_editAs'];
+      const editAs =
+        editAsRaw === 'oneCell' || editAsRaw === 'absolute' || editAsRaw === 'twoCell'
+          ? editAsRaw
+          : undefined;
+      const anchorOf: { anchor?: SheetDrawingAnchor } =
+        from && kind !== 'absoluteAnchor'
+          ? {
+              anchor: {
+                from: anchorPoint(from),
+                ...(to ? { to: anchorPoint(to) } : {}),
+                ...(editAs ? { editAs } : {}),
+              },
+            }
+          : {};
 
       if (chartRelId) {
         const path = partPathOf(chartRelId);
@@ -180,11 +206,13 @@ export function parseSheetDrawing(
             yPt,
             anchorRow,
             ...screenOnly,
+            ...anchorOf,
           });
         }
       } else if (picRelId) {
         const path = partPathOf(picRelId);
         if (path) {
+          const names = picNames(a);
           pictures.push({
             imagePartPath: path,
             widthPt,
@@ -193,6 +221,8 @@ export function parseSheetDrawing(
             yPt,
             anchorRow,
             ...screenOnly,
+            ...anchorOf,
+            ...names,
           });
         }
       }
@@ -270,6 +300,35 @@ interface CellMarker {
 }
 
 // §20.5.2.24/.25 — <xdr:from>/<xdr:to>: col/colOff(EMU)/row/rowOff(EMU).
+// document-kit: a parsed marker as the IR's anchor point.
+function anchorPoint(m: CellMarker): {
+  row: number;
+  column: number;
+  rowOffsetPt?: number;
+  columnOffsetPt?: number;
+} {
+  return {
+    row: m.row,
+    column: m.col,
+    ...(m.rowOffPt !== 0 ? { rowOffsetPt: m.rowOffPt } : {}),
+    ...(m.colOffPt !== 0 ? { columnOffsetPt: m.colOffPt } : {}),
+  };
+}
+
+// document-kit: xdr:pic → nvPicPr → cNvPr @name / @descr.
+function picNames(anchor: Record<string, unknown>): { name?: string; altText?: string } {
+  const pic = anchor['pic'];
+  const nv = pic && typeof pic === 'object' ? (pic as Record<string, unknown>)['nvPicPr'] : undefined;
+  const c = nv && typeof nv === 'object' ? (nv as Record<string, unknown>)['cNvPr'] : undefined;
+  if (!c || typeof c !== 'object') return {};
+  const name = (c as Record<string, unknown>)['@_name'];
+  const descr = (c as Record<string, unknown>)['@_descr'];
+  return {
+    ...(typeof name === 'string' && name !== '' ? { name } : {}),
+    ...(typeof descr === 'string' && descr !== '' ? { altText: descr } : {}),
+  };
+}
+
 function cellMarker(node: unknown): CellMarker | undefined {
   if (!node || typeof node !== 'object') return undefined;
   const m = node as Record<string, unknown>;
