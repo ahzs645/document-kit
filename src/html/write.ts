@@ -218,6 +218,23 @@ interface Ctx {
  * does. Synchronous; runs in a browser or in Node.
  */
 export function writeHtml(source: Document, options: WriteHtmlOptions = {}): string {
+  const { html, css, meta, title } = renderHtml(source, options)
+  return (
+    `<!doctype html><html lang="${escapeHtml(options.lang ?? 'en')}"><head><meta charset="utf-8">` +
+    (options.offline ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">` : '') +
+    `<meta name="viewport" content="width=device-width,initial-scale=1">${meta}` +
+    `<title>${escapeHtml(title)}</title><style>\n${css}\n</style></head>` +
+    `<body class="dk-doc">\n${html}\n</body></html>`
+  )
+}
+
+/** Render sheet bodies for an application that owns the surrounding shell and navigation. */
+export function writeHtmlFragments(source: Document, options: WriteHtmlOptions = {}): { css: string; bodies: string[] } {
+  const { css, bodies } = renderHtml(source, options, true)
+  return { css, bodies }
+}
+
+function renderHtml(source: Document, options: WriteHtmlOptions, fragments = false) {
   if (!source.sections.length) throw new Error('document-kit: a document needs at least one section')
   const document = applyTextRules(expandDocument(source, options.registry)).document
   const theme = resolveTheme(document.theme)
@@ -242,7 +259,7 @@ export function writeHtml(source: Document, options: WriteHtmlOptions = {}): str
 
   const sectionCss: string[] = []
   const boxes = document.sections.map((section) => pageBox(section.page, theme))
-  boxes.forEach((box, s) => {
+  if (!fragments) boxes.forEach((box, s) => {
     const m = box.margins
     const align = document.sections[s]!.page?.verticalAlign
     sectionCss.push(
@@ -260,6 +277,7 @@ export function writeHtml(source: Document, options: WriteHtmlOptions = {}): str
   let header: readonly Block[] = []
   let footer: readonly Block[] = []
   const sheets: string[] = []
+  const bodies: string[] = []
   let lastSection = -1
   for (const plan of plans) {
     const section = document.sections[plan.section]!
@@ -279,21 +297,21 @@ export function writeHtml(source: Document, options: WriteHtmlOptions = {}): str
     const body = blocksHtml(plan.blocks, ctx)
     const notes = sheet.notes.length ? `<div class="dk-footnotes">${sheet.notes.join('')}</div>` : ''
     const footArea = notes || sheet.pinned.length ? `<div class="dk-foot">${notes}${sheet.pinned.join('')}</div>` : ''
+    const bodyHtml = `<div class="dk-body dk-flow">${body}${footArea}</div>`
+    if (fragments) { bodies.push(bodyHtml); continue }
     sheets.push(
       `<section class="dk-sheet dk-s${plan.section}" data-page="${escapeHtml(plan.label)}">` +
         sheet.placed.join('') +
         (headerHtml ? `<header class="dk-header">${headerHtml}</header>` : '') +
-        `<div class="dk-body dk-flow">${body}${footArea}</div>` +
+        bodyHtml +
         (footerHtml ? `<footer class="dk-footer">${footerHtml}</footer>` : '') +
         '</section>',
     )
   }
 
-  let html = sheets.join('\n')
   // A contents list is written once the headings it lists, and the sheets they fall on, are known.
-  state.tocs.forEach((block, index) => {
-    html = html.replace(`<!--dk-toc-${index}-->`, () => tocEntries(block, state))
-  })
+  const fillContents = (html: string) => html.replace(/<!--dk-toc-(\d+)-->/g,
+    (_, index: string) => tocEntries(state.tocs[Number(index)]!, state))
 
   const metadata = document.metadata ?? {}
   const body = theme.body
@@ -320,14 +338,7 @@ export function writeHtml(source: Document, options: WriteHtmlOptions = {}): str
       ([name, value]) => `<meta name="${escapeHtml(name)}" content="${escapeHtml(propertyText(value))}">`,
     ),
   ].join('')
-  return (
-    `<!doctype html><html lang="${escapeHtml(options.lang ?? 'en')}"><head><meta charset="utf-8">` +
-    (options.offline ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">` : '') +
-    `<meta name="viewport" content="width=device-width,initial-scale=1">${meta}` +
-    // No `<` in the style sheet (CSS needs none outside strings, which escape it), so nothing in it can close it.
-    `<title>${escapeHtml(metadata.title ?? '')}</title><style>\n${css.replace(/</g, '\\3c ')}\n</style></head>` +
-    `<body class="dk-doc">\n${html}\n</body></html>`
-  )
+  return { html: fillContents(sheets.join('\n')), bodies: bodies.map(fillContents), css: css.replace(/</g, '\\3c '), meta, title: metadata.title ?? '' }
 }
 
 function propertyText(value: CustomPropertyValue): string {

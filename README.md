@@ -8,8 +8,8 @@ Everything runs in the browser: no server, no Node at run time, no network.
 |---|---|---|
 | `document-kit` | The block model: a document as data, with provenance, blanks and placeholders to complete, captions, tick boxes, blocks pinned to the foot of the page, text rules and custom blocks | `docs/model.md` |
 | `document-kit/docx` | `writeDocx(document, { embedFonts? })` writes the model as a Word file: named styles, tracking, frames and pictures placed on the page, custom properties, fonts embedded by their licence flags | `docs/model.md` |
-| `document-kit/html` | `writeHtml(document, { fonts? })` writes the same model as one self-contained, print-styled HTML page, from the same theme and styles | `docs/html.md` |
-| `document-kit/guides` | `writeMarkdown(document)` and `writeSlides(document)` turn headings, paragraphs and figures into portable Markdown and editable widescreen slides | `src/guides/` |
+| `document-kit/html` | `writeHtml` writes a self-contained, print-styled page. `writeHtmlFragments` hands the sheet bodies and shared styles to an application shell. | `docs/html.md` |
+| `document-kit/guides` | `writeMarkdown` and `writeSlides` turn headings, paragraphs, lists and figures into portable Markdown and editable widescreen slides. Checklist items can start with a `checkbox` run. | `src/guides/` |
 | `document-kit/layout` | `docxToPdf`, `docxToPages` (one SVG a page), `docxToHtml`, with fonts passed in as bytes: the bundled stand-ins and the caller's own faces by family name (`namedFonts`, TrueType or CFF) | `docs/layout.md` |
 | `document-kit/template` | `fillTemplate`, `templateTags`, `checkTemplate` for Word templates with `{{ tags }}`, and the sentence filters (`capitalize`, `plural`, `prose`, `ranges`) shared with recipes | `docs/template.md` |
 | `document-kit/recipe` | Reports from JSON: components and recipes compiled into one JSON object (`compileRecipe`), rendered against data into the block model (`renderRecipe`), with the to-complete list, provenance and hand edits; the same `{{ tag }}` language as Word templates | `docs/recipe.md` |

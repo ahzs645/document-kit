@@ -1,6 +1,6 @@
 import PptxGenJS from 'pptxgenjs'
-import type { Document, FigureBlock } from '../model/types'
-import { plainText } from '../model/inline'
+import type { Document, FigureBlock, ListItem, RichText } from '../model/types'
+import { isRichText, plainText } from '../model/inline'
 import { resolveImage } from '../model/image'
 import { figureCaption, guideBlocks, guideImageUrl } from './blocks'
 
@@ -24,6 +24,13 @@ function slideLines(text: string): string[] {
     }
     return [...lines, line]
   })
+}
+
+function listText(items: readonly (ListItem | RichText)[]): string {
+  return items.map(value => {
+    const item = isRichText(value) ? { content: value } : value
+    return `• ${plainText(item.content)}${item.items?.length ? `\n${listText(item.items)}` : ''}`
+  }).join('\n')
 }
 
 /** Write editable 16:9 slides, with continuation slides for long text and distinct figure slides. */
@@ -88,6 +95,7 @@ export async function writeSlides(source: Document, options: WriteSlidesOptions 
       else if (block.level > 2) label = chapter
     } else if (block.type === 'paragraph') paragraphs.push(plainText(block.content))
     else if (block.type === 'figure') figures.push(block)
+    else if (block.type === 'list') paragraphs.push(listText(block.items))
   }
   flush()
   const bytes = await deck.write({ outputType: 'arraybuffer', compression: true })
