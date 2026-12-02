@@ -22,6 +22,10 @@
       "types": "./dist/types/html/index.d.ts",
       "import": "./dist/html.js"
     },
+    "./guides": {
+      "types": "./dist/types/guides/index.d.ts",
+      "import": "./dist/guides.js"
+    },
     "./layout": {
       "types": "./dist/types/layout/index.d.ts",
       "import": "./dist/layout.js"
@@ -79,8 +83,14 @@
     "d3-scale": "3.3.0",
     "d3-shape": "2.1.0",
     "docx": "^9.15.4",
-    "fast-xml-parser": "5.7.3",
-    "fflate": "^0.8.2"
+    "fast-xml-parser": "5.12.1",
+    "fflate": "0.8.3",
+    "pptxgenjs": "4.0.1"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "2.0.3"
+    }
   },
   "devDependencies": {
     "@types/d3-hierarchy": "^3.1.7",

@@ -13,6 +13,9 @@ export default defineConfig({
         index: 'src/index.ts',
         docx: 'src/docx/index.ts',
         html: 'src/html/index.ts',
+        guides: 'src/guides/index.ts',
+        markdown: 'src/guides/markdown.ts',
+        slides: 'src/guides/slides.ts',
         layout: 'src/layout/index.ts',
         'pdf-preview': 'src/layout/pdfSource.ts',
         template: 'src/template/index.ts',
@@ -23,6 +26,6 @@ export default defineConfig({
         xlsx: 'src/xlsx/index.ts',
       },
     },
-    rollupOptions: { external: ['docx', 'fflate', 'fast-xml-parser', 'd3-scale', 'd3-hierarchy', 'd3-shape'] },
+    rollupOptions: { external: ['docx', 'fflate', 'fast-xml-parser', 'd3-scale', 'd3-hierarchy', 'd3-shape', 'pptxgenjs'] },
   },
 });

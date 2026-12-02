@@ -100,6 +100,10 @@ export interface WriteHtmlOptions {
   lang?: string
   /** The colour behind the sheets on screen; a light grey by default. Not printed. */
   desk?: string
+  /** Fit sheets and uncropped pictures to narrow screens while preserving printed page dimensions. */
+  responsive?: boolean
+  /** Use a restrictive content policy for a standalone guide. */
+  offline?: boolean
 }
 
 /* ------------------------------------------------------------------ the document's sheets */
@@ -302,6 +306,7 @@ export function writeHtml(source: Document, options: WriteHtmlOptions = {}): str
     styleCss(styles),
     `.dk-ps-KitTocTitle{${paragraphCss({ ...styles.paragraph.get('Heading1')!.text }).join(';')}}`,
     ...sectionCss,
+    options.responsive ? '@media screen and (max-width:900px){.dk-sheet{max-width:100%;min-height:0;padding:24px 20px}.dk-body img:not(.dk-crop img){max-width:100%;height:auto!important}}' : '',
   ]
     .filter(Boolean)
     .join('\n')
@@ -317,6 +322,7 @@ export function writeHtml(source: Document, options: WriteHtmlOptions = {}): str
   ].join('')
   return (
     `<!doctype html><html lang="${escapeHtml(options.lang ?? 'en')}"><head><meta charset="utf-8">` +
+    (options.offline ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">` : '') +
     `<meta name="viewport" content="width=device-width,initial-scale=1">${meta}` +
     // No `<` in the style sheet (CSS needs none outside strings, which escape it), so nothing in it can close it.
     `<title>${escapeHtml(metadata.title ?? '')}</title><style>\n${css.replace(/</g, '\\3c ')}\n</style></head>` +
