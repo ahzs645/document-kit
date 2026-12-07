@@ -34,6 +34,10 @@
       "types": "./dist/types/layout/pdfSource.d.ts",
       "import": "./dist/pdf-preview.js"
     },
+    "./pdf-attachments": {
+      "types": "./dist/types/layout/pdfAttachmentsEntry.d.ts",
+      "import": "./dist/pdf-attachments.js"
+    },
     "./template": {
       "types": "./dist/types/template/index.d.ts",
       "import": "./dist/template.js"

@@ -11,6 +11,7 @@ Everything runs in the browser: no server, no Node at run time, no network.
 | `document-kit/html` | `writeHtml` writes a self-contained, print-styled page. `writeHtmlFragments` hands the sheet bodies and shared styles to an application shell. | `docs/html.md` |
 | `document-kit/guides` | `writeMarkdown` and `writeSlides` turn headings, paragraphs, lists and figures into portable Markdown and editable widescreen slides. Checklist items can start with a `checkbox` run. | `src/guides/` |
 | `document-kit/layout` | `docxToPdf`, `docxToPages` (one SVG a page), `docxToHtml`, with fonts passed in as bytes: the bundled stand-ins and the caller's own faces by family name (`namedFonts`, TrueType or CFF) | `docs/layout.md` |
+| `document-kit/pdf-attachments` | `readPdfAttachments(pdf)`: the files a PDF carries (its own `toPdf({ attachments })` and any other PDF's), without loading the layout engine | `docs/layout.md` |
 | `document-kit/template` | `fillTemplate`, `templateTags`, `checkTemplate` for Word templates with `{{ tags }}`, and the sentence filters (`capitalize`, `plural`, `prose`, `ranges`) shared with recipes | `docs/template.md` |
 | `document-kit/recipe` | Reports from JSON: components and recipes compiled into one JSON object (`compileRecipe`), rendered against data into the block model (`renderRecipe`), with the to-complete list, provenance and hand edits; the same `{{ tag }}` language as Word templates | `docs/recipe.md` |
 | `document-kit/xlsx` | `writeWorkbook({ sheets, styles, theme, properties })` builds an Excel workbook from data: values and formulas with their cached results, styles as plain objects (one entry per distinct look), validations, conditional formats, protection, pictures, text boxes, charts on cell ranges, print set-up; `readXlsx`/`writeXlsx` for reading one and writing it again, with a loss report | `docs/xlsx.md` |
@@ -33,6 +34,7 @@ const pages = await docxToPages(docx, { fonts })  // { pages: string[], pageSize
 
 // Both from one layout (a preview, then the export):
 const laid = await layoutDocx(docx, { fonts })     // { pageCount, pageSizes, pageText, losses, toPdf(), toPages() }
+const withData = laid.toPdf({ attachments: [{ name: 'data.json', bytes, mimeType: 'application/json' }] })
 ```
 
 One set of faces for all three outputs: the Word file embeds them, the layout draws with them, the print view

@@ -311,8 +311,18 @@ Each change is marked in the source with a `document-kit:` comment unless noted.
     `document-kit/xlsx` (`src/xlsx`) builds on this. Pinned by `tests/xlsx/*.test.ts` (including a read→write→read
     fixpoint over every `.xlsx` in `tests/ream/fixtures/real`) and the browser case `xlsx`.
 
+27. **A paragraph's side rules beside its text** (`layout/styled-layout.ts`, `paragraphDecoration`, marked
+    `document-kit:`). §17.3.1.24 puts each `w:pBdr` rule `w:space` points off the text on its own side. Upstream
+    took the space vertically for all four sides and drew the left and right rules on the indents: a left rule
+    (a proof mark in the margin beside a line) ran through the first letters of a paragraph with a hanging first
+    line, and stood a space's worth above and below the paragraph. Now the left rule's centre is its space and half
+    its width left of the text (a hanging first line included), the right rule the same to the right of the right
+    indent; side rules run between the top and bottom rules (the lines' own height when there are none), and top
+    and bottom rules reach the side rules' outer edges, closing a box as Word does. A top or bottom rule alone is
+    drawn where it was. Shading is unchanged. Pinned by `tests/layout/paragraph-borders.test.ts`.
+
 Nothing else differs. `diff -r` against the upstream tree, after running the rewrite script
-over a fresh copy, shows only the twenty-six changes above.
+over a fresh copy, shows only the twenty-seven changes above.
 
 ## Bringing in a newer upstream
 
@@ -322,11 +332,11 @@ over a fresh copy, shows only the twenty-six changes above.
    included; skip `corpus/`, `stand/`, `docs/`, `scripts/`). Delete files upstream deleted.
 3. Run `node scripts/rewrite-ream-aliases.mjs`, then `node scripts/rewrite-ream-aliases.mjs
    --check` (exits 1 if an alias import or root-relative fixture path is left).
-4. Re-apply changes 1, 2 and 4 to 26 above unless upstream has made them itself (check
+4. Re-apply changes 1, 2 and 4 to 27 above unless upstream has made them itself (check
    `FIXED_MTIME`, a `w:r` split for complex fields, every fallback to the global `fetch` in
    `core/fonts`, `core/converter` and `excel`, `familyNamesInFlow`, `w:vAlign`, PAGEREF and
    body fields, §17.4.66 border conflicts, `w:keepNext` in table rows, and the two foot-frame
-   checks of changes 10 and 11, the no-break hyphen of change 12, percentage widths with their sign of change 13, the stand-in grid of change 14, border widths of change 15, the `compact` option of change 16, synthetic faces for embedded families of change 18, CFF faces in the PDF of change 19, band pictures behind the page of change 20, framed pictures of change 21, extension and legacy kerning of change 22, `kernAsAsked` of change 23, `w:w` read of change 24, the text state after a picture of change 25, the xlsx reader and writer additions of change 26). Search for
+   checks of changes 10 and 11, the no-break hyphen of change 12, percentage widths with their sign of change 13, the stand-in grid of change 14, border widths of change 15, the `compact` option of change 16, synthetic faces for embedded families of change 18, CFF faces in the PDF of change 19, band pictures behind the page of change 20, framed pictures of change 21, extension and legacy kerning of change 22, `kernAsAsked` of change 23, `w:w` read of change 24, the text state after a picture of change 25, the xlsx reader and writer additions of change 26, paragraph side rules of change 27). Search for
    `document-kit:` in the old tree to find each place. Search for new uses of
    `fetch`, `XMLHttpRequest` and `node:` in `src/ream` and treat any as change 4.
 5. Check `src/layout` still compiles against the internals it imports (`core/converter/project`,
@@ -334,7 +344,9 @@ over a fresh copy, shows only the twenty-six changes above.
    `core/fonts/families`, `core/fonts/remote-fonts`, `core/fonts/scripts` (`scriptsInFlow`,
    `companionsInFlow`, `forEachTextInFlow`, `scriptForCodepoint`), `core/font` (`ParsedTtf`),
    `layout/styled-layout`, `pdf/styled-page-emitter`, `pdf/writer`, `svg/svg-writer`,
-   `html/html-writer`, `word/docx-reader`, `core/crypto/*`). Check `src/xlsx` the same way against `excel/xlsx-reader`, `excel/xlsx-writer`,
+   `html/html-writer`, `word/docx-reader`, `core/crypto/*`, `pdf/embedded-file` (the attachment type the layout's
+   `attachments` pass to the emitter), and, for `src/layout/pdfAttachments.ts`, `pdf-reader/document` (`PdfFile`),
+   `pdf-reader/encodings` (`pdfTextString`) and `pdf/objects`). Check `src/xlsx` the same way against `excel/xlsx-reader`, `excel/xlsx-writer`,
    `core/ir/sheet`, `core/ir/resources`, `core/spreadsheet-model` and `core/crypto/primitives` (`sha512`).
 6. `npx tsc -p tsconfig.json --noEmit`, then `npx vitest run tests/ream tests/layout` in the
    machine's own zone and once with `TZ=UTC` (and a zone east of Greenwich), then

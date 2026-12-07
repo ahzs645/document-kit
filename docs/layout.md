@@ -30,12 +30,19 @@ const branded = await layoutDocx(docx, {
 });
 const preview = laid.toPages();      // same as docxToPages
 const pdf = laid.toPdf({ info });    // same as docxToPdf, without laying out again
+
+// Files carried inside the PDF, and read back out of it:
+const withSource = laid.toPdf({
+  attachments: [{ name: 'report.json', bytes: json, mimeType: 'application/json', relationship: 'Source' }],
+});
+import { readPdfAttachments } from 'document-kit/pdf-attachments'; // or from 'document-kit/layout'
+const [source] = readPdfAttachments(withSource.bytes, { names: ['report.json'] });
 ```
 
 - `layoutDocx(docx, { fonts?, namedFonts?, password?, pdfA?, tagged? })` → `Promise<LaidOutDocx>`: the file
   laid out once. `LaidOutDocx` has `pageCount`, `pageSizes`, `pageText`, `pageLines`, `losses` (what reading
   and laying out recorded), and two writers that reuse the layout, each callable any number of
-  times: `toPdf({ info? })` → `PdfResult` and `toPages({ sharedGlyphs? })` → `PagesResult`.
+  times: `toPdf({ info?, attachments? })` → `PdfResult` and `toPages({ sharedGlyphs? })` → `PagesResult`.
   `pdfA` and `tagged` are layout options because the accessible PDF/A levels and a tagged PDF
   need the structure tree the layout builds; they change nothing on the pages. `docxToPdf` and
   `docxToPages` are `layoutDocx` followed by one writer, and write the same bytes as before.
@@ -50,12 +57,31 @@ const pdf = laid.toPdf({ info });    // same as docxToPdf, without laying out ag
   `/FontFile3` (`/OpenType`). A face the layout cannot draw with (a CID-keyed CFF font, a collection, a file that
   is not a font) is left out with a `substituted` loss naming it, and its family falls back to the document's own
   face or a stand-in.
-- `docxToPdf(docx, { fonts?, password?, info?, pdfA?, tagged? })` →
+- `docxToPdf(docx, { fonts?, password?, info?, attachments?, pdfA?, tagged? })` →
   `Promise<{ bytes, pageCount, pageSizes, losses }>`. `info` (title, author, …) is laid over the Word
   file's own properties; `pdfA` is a level such as `'PDF/A-2b'`; `tagged` writes a tagged PDF.
   The PDF is written compact: each page's drawing is deflated, and a palette (8-bit indexed) PNG
   stays a palette under an `/Indexed` colour space rather than being expanded to RGB. The pages are
   the same; a long report is about a fifth of the size (`docs/ream-upstream.md`, change 16).
+- `attachments` (`toPdf` and `docxToPdf`) is a list of `PdfAttachment` (`{ name, bytes, mimeType, description?,
+  relationship? }`): files the PDF carries (ISO 32000-1 §7.11.4), the data a document was made from, say, so that
+  an application can take it out again when a person opens the PDF. Each is written as it is (not compressed), as
+  an `/EmbeddedFile` stream in a `/Filespec`, listed in the catalog's `/Names` `/EmbeddedFiles` tree (sorted by
+  name; a viewer's attachments panel shows them) and its `/AF` associated files with `relationship` as
+  `/AFRelationship` (`Source`, `Data`, `Alternative`, `Supplement`, or `Unspecified`, the default). A name must be
+  given and unique, `bytes` a `Uint8Array`, `mimeType` a `type/subtype`; anything else stops the writer with an
+  error naming the file. PDF/A-1 and PDF/A-2 forbid embedded files: there each is left out with a `dropped`
+  `attachments` loss (PDF/A-3 carries them). The pages are the same with or without them.
+- `readPdfAttachments(pdf, { password?, maxBytes?, names? })` → `PdfAttachmentFile[]` (`{ name, bytes, mimeType?,
+  description?, relationship? }`), from `document-kit/pdf-attachments` (a light entry, about 90 kB unminified,
+  that does not load the layout engine) and from `document-kit/layout`. It reads the files any PDF carries, not
+  only the kit's: the `/EmbeddedFiles` name tree (kids followed, to a depth of 32), then any `/AF` file the tree
+  does not list, through the engine's PDF reader (cross-reference streams, object streams, a broken
+  cross-reference recovered, an encrypted file with its password). A name is the file specification's `/UF`, else
+  `/F`, else its key in the tree; a file specification with nothing embedded is passed over. No page is
+  interpreted. `maxBytes` (64 MiB by default) bounds each file after its filters are undone, and a deflated file is
+  inflated a kilobyte at a time and stopped as soon as it passes it, so a small PDF cannot make the reader inflate
+  gigabytes. `names` reads only the files so named. Throws on bytes that are not a PDF.
 - `docxToPages(docx, { fonts?, password?, sharedGlyphs? })` →
   `Promise<{ pages, pageSizes, pageText, pageLines, losses, glyphDefs? }>`. The same layout the PDF gets.
   - `pages[i]` is a standalone SVG document for page *i*, drawn by the engine's SVG writer one
@@ -99,7 +125,8 @@ const pdf = laid.toPdf({ info });    // same as docxToPdf, without laying out ag
 Types exported: `NamedFont`, `FontProvider`, `FontLoader`, `FontFileBytes`, `StandInFamily`, `StandInFile`,
 `FaceStyle`, `ProvidedFamily`, `LayoutOptions`, `PagedOptions`, `PdfOptions`, `PdfResult`,
 `PageLine`, `PagesResult`, `PagesWriteOptions`, `PageSize`, `HtmlResult`, `LayoutLoss`, `LayoutDocxOptions`,
-`LaidOutDocx`, `PdfWriteOptions`, `DocumentInfo`, `PdfALevel`.
+`LaidOutDocx`, `PdfWriteOptions`, `DocumentInfo`, `PdfALevel`, `PdfAttachment`, `PdfAttachmentFile`,
+`ReadPdfAttachmentsOptions`.
 
 ## Previewing the generated PDF
 
@@ -222,6 +249,11 @@ supplied or embedded face draws, so they are no longer named as missing symbols;
   everything else on the page, the body's cell and paragraph shading included, whether it is anchored in the body or
   in a header or footer (a page ground for every page); pictures behind the text stack by their `relativeHeight`,
   a header's under the body's, as Word layers them (`docs/ream-upstream.md`, change 20).
+- **A paragraph's rules** (`w:pBdr`, the model's paragraph `borders`): each stands its `space` off the text on its
+  own side. A left rule is drawn in the margin beside the lines, its space and half its width left of the text (a
+  hanging first line included): a mark beside a line, a quotation's bar. The side rules run the height of the
+  paragraph's lines (between the top and bottom rules when it has them), and top and bottom rules reach the side
+  rules' outer edges, so four make a closed box (`docs/ream-upstream.md`, change 27).
 - **Character spacing** (`w:spacing` in a run or a style, the model's `characterSpacing`): added after every
   character, so tracked text is measured, broken, aligned and drawn wider (or narrower).
 - **Kerning** (`w:kern` in a run, a style or the document defaults, the model's `kern`): a run is kerned only when it

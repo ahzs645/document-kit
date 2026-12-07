@@ -18,6 +18,7 @@ export default defineConfig({
         slides: 'src/guides/slides.ts',
         layout: 'src/layout/index.ts',
         'pdf-preview': 'src/layout/pdfSource.ts',
+        'pdf-attachments': 'src/layout/pdfAttachmentsEntry.ts',
         template: 'src/template/index.ts',
         recipe: 'src/recipe/index.ts',
         diagrams: 'src/diagrams/index.ts',

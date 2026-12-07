@@ -13,7 +13,8 @@ import {
   TableRow,
   TextRun,
 } from 'docx';
-import { createFontProvider, docxToHtml, docxToPages, docxToPdf } from 'document-kit/layout';
+import { createFontProvider, docxToHtml, docxToPages, docxToPdf, layoutDocx } from 'document-kit/layout';
+import { readPdfAttachments } from 'document-kit/pdf-attachments';
 import { createPdfSource, openPdfPreview } from 'document-kit/pdf-preview';
 
 function check(condition, message) {
@@ -113,6 +114,15 @@ export default async function layoutCase(ctx) {
   URL.revokeObjectURL(url);
   check(Math.round(img.naturalWidth) === Math.round(pageSizes[0].widthPt), 'page 1 image has the wrong width');
 
+  // A file carried inside the PDF, read back out with the light entry.
+  const source = new TextEncoder().encode(JSON.stringify({ made: 'up', values: [1, 2, 3] }));
+  const attached = (await layoutDocx(docx, { fonts })).toPdf({
+    attachments: [{ name: 'source.json', bytes: source, mimeType: 'application/json', relationship: 'Source' }],
+  });
+  const [back] = readPdfAttachments(attached.bytes);
+  check(back?.name === 'source.json' && back.mimeType === 'application/json', 'the attachment does not read back');
+  check(back.bytes.length === source.length && back.bytes.every((b, i) => b === source[i]), 'the attachment changed');
+
   const { html } = await docxToHtml(docx);
   check(html.includes('Example results'), 'the HTML lacks the heading');
 
@@ -124,5 +134,6 @@ export default async function layoutCase(ctx) {
     footer: pageText.map((t) => t.split('\n').at(-1)),
     fontsLoaded: [...asked].sort(),
     losses: losses.length,
+    attachmentBytes: back.bytes.length,
   };
 }

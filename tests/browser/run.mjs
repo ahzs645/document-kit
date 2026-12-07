@@ -90,7 +90,7 @@ function findChromium() {
 
 // --- Bundling ----------------------------------------------------------------
 
-const ENTRIES = { '': 'index', '/docx': 'docx', '/html': 'html', '/layout': 'layout', '/pdf-preview': 'pdf-preview', '/template': 'template', '/recipe': 'recipe', '/ream': 'ream', '/xlsx': 'xlsx' };
+const ENTRIES = { '': 'index', '/docx': 'docx', '/html': 'html', '/layout': 'layout', '/pdf-preview': 'pdf-preview', '/pdf-attachments': 'pdf-attachments', '/template': 'template', '/recipe': 'recipe', '/ream': 'ream', '/xlsx': 'xlsx' };
 
 async function bundleCase(build, file) {
   const name = basename(file, '.mjs');

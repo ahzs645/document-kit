@@ -14,6 +14,7 @@ import type { Loss } from '../ream/core/ir';
 import type { FlowDoc } from '../ream/core/ir/flow';
 import type { LaidOutDocument, LaidOutPage } from '../ream/layout/page-doc';
 import type { PdfALevel, StyledRenderOptions } from '../ream/layout/styled-layout';
+import type { AFRelationship } from '../ream/pdf/embedded-file';
 import type { FaceStyle, FontProvider, ProvidedFamily, StandInFamily } from './fonts';
 import type { NamedFont } from '../model/fonts';
 
@@ -71,10 +72,33 @@ export interface PagedOptions extends LayoutOptions {
   readonly namedFonts?: ReadonlyArray<NamedFont>;
 }
 
+/**
+ * A file carried inside the PDF (ISO 32000-1 §7.11.4, an embedded file stream in a file specification): the
+ * document's source, the data it was made from, anything a reader should be able to take out of it again. A viewer
+ * lists it among the PDF's attachments; `readPdfAttachments` (`document-kit/pdf-attachments`) reads it back.
+ */
+export interface PdfAttachment {
+  /** The file's name, as a viewer shows it and as it is saved: `"report.json"`. Not empty; unique in one PDF. */
+  readonly name: string;
+  /** The file itself. Written as it is (not compressed), so a reader can take it out byte for byte. */
+  readonly bytes: Uint8Array;
+  /** Its media type, `type/subtype`: `"application/json"`. */
+  readonly mimeType: string;
+  /** A sentence saying what it is, shown by some viewers. */
+  readonly description?: string;
+  /**
+   * How it relates to the document (`/AFRelationship`, ISO 32000-2 §14.13): `Source` (the document was made from
+   * it), `Data`, `Alternative`, `Supplement`, or `Unspecified` (the default).
+   */
+  readonly relationship?: AFRelationship;
+}
+
 /** Options for {@link docxToPdf}. */
 export interface PdfOptions extends PagedOptions {
   /** Document properties for the PDF, laid over the Word file's own. */
   readonly info?: DocumentInfo;
+  /** Files to carry inside the PDF (see {@link PdfAttachment}). */
+  readonly attachments?: ReadonlyArray<PdfAttachment>;
   /** Write a PDF/A file at this conformance level. */
   readonly pdfA?: PdfALevel;
   /** Write a tagged PDF (reading order and structure for assistive technology). */
@@ -179,6 +203,11 @@ export interface LayoutDocxOptions extends PagedOptions {
 export interface PdfWriteOptions {
   /** Document properties for the PDF, laid over the Word file's own. */
   readonly info?: DocumentInfo;
+  /**
+   * Files to carry inside the PDF (see {@link PdfAttachment}). PDF/A-1 and PDF/A-2 forbid them: there they are left
+   * out, each with a `dropped` `attachments` loss.
+   */
+  readonly attachments?: ReadonlyArray<PdfAttachment>;
 }
 
 /**
@@ -243,8 +272,14 @@ export async function layoutDocx(
     losses: layoutLosses,
     toPdf(write: PdfWriteOptions = {}): PdfResult {
       const info = flow.info || write.info ? { ...flow.info, ...write.info } : undefined;
-      const bytes = emitStyledPdf(laid, { ...styled, ...(info ? { info } : {}) }, new PdfDocument());
-      return { bytes, pageCount: laid.pages.length, pageSizes, losses: [...layoutLosses] };
+      const out = [...layoutLosses];
+      const attachments = pdfAttachments(write.attachments, options.pdfA, out);
+      const bytes = emitStyledPdf(
+        laid,
+        { ...styled, ...(info ? { info } : {}), ...(attachments.length > 0 ? { attachments } : {}) },
+        new PdfDocument(),
+      );
+      return { bytes, pageCount: laid.pages.length, pageSizes, losses: out };
     },
     toPages(write: PagesWriteOptions = {}): PagesResult {
       const out = [...layoutLosses];
@@ -270,7 +305,52 @@ export async function layoutDocx(
  */
 export async function docxToPdf(docx: Uint8Array, options: PdfOptions = {}): Promise<PdfResult> {
   const laid = await layoutDocx(docx, options);
-  return laid.toPdf(options.info ? { info: options.info } : {});
+  return laid.toPdf({
+    ...(options.info ? { info: options.info } : {}),
+    ...(options.attachments ? { attachments: options.attachments } : {}),
+  });
+}
+
+const MIME_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$/;
+const RELATIONSHIPS: ReadonlySet<string> = new Set(['Source', 'Data', 'Alternative', 'Supplement', 'Unspecified']);
+
+/**
+ * Check the files to attach, and leave them out (each with a loss) where the PDF/A level forbids embedded files.
+ * A malformed one stops the writer with an error naming it: a file that silently failed to go in would be found
+ * missing only by whoever needed it.
+ */
+function pdfAttachments(
+  given: ReadonlyArray<PdfAttachment> | undefined,
+  pdfA: PdfALevel | undefined,
+  losses: Array<LayoutLoss>,
+): Array<PdfAttachment> {
+  if (!given || given.length === 0) return [];
+  const names = new Set<string>();
+  for (const file of given) {
+    const label = typeof file?.name === 'string' && file.name ? `"${file.name}"` : 'an attachment';
+    if (typeof file?.name !== 'string' || file.name.trim() === '') throw new Error('A PDF attachment needs a name.');
+    if (names.has(file.name)) throw new Error(`Two PDF attachments are named ${label}.`);
+    names.add(file.name);
+    if (!(file.bytes instanceof Uint8Array)) throw new Error(`The PDF attachment ${label} has no bytes (a Uint8Array).`);
+    if (typeof file.mimeType !== 'string' || !MIME_TYPE.test(file.mimeType)) {
+      throw new Error(`The PDF attachment ${label} needs a media type such as "application/json", not ${JSON.stringify(file.mimeType)}.`);
+    }
+    if (file.relationship !== undefined && !RELATIONSHIPS.has(file.relationship)) {
+      throw new Error(`The PDF attachment ${label} has an unknown relationship ${JSON.stringify(file.relationship)}.`);
+    }
+  }
+  const part = pdfA ? Number(/^PDF\/A-(\d)/.exec(pdfA)?.[1]) : undefined;
+  if (part === 1 || part === 2) {
+    for (const file of given) {
+      losses.push({
+        severity: 'dropped',
+        feature: 'attachments',
+        detail: `The attachment "${file.name}" was left out: ${pdfA} does not allow embedded files (PDF/A-3 does).`,
+      });
+    }
+    return [];
+  }
+  return [...given];
 }
 
 /**

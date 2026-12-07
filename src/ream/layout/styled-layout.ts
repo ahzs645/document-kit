@@ -5173,20 +5173,46 @@ function paragraphDecoration(
   }
   const borders = resolved.borders;
   if (!borders) return out;
+  // document-kit: §17.3.1.24 — each rule stands `w:space` points off the text
+  // on ITS side: the top and bottom rules above and below the lines, the left
+  // and right rules beside them, outside the indents (Word draws a left rule
+  // in the margin when the indent is 0). A hanging first line is part of the
+  // text, so the left rule stands off it. The side rules run between the top
+  // and bottom rules (the lines' own height when there are none), and the top
+  // and bottom rules reach out to the side rules' outer edges, closing the box.
+  // The space used to be taken vertically for every side, and the side rules
+  // drawn on the indents: a left rule ran through a hanging first line and a
+  // line's height above and below the paragraph.
+  const drawn = (edge: (typeof borders)['top']) => (edge && edge.style !== 'none' ? edge : undefined);
+  const sizeOf = (edge: NonNullable<(typeof borders)['top']>) =>
+    edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
+  const topEdge = drawn(borders.top);
+  const bottomEdge = drawn(borders.bottom);
+  const leftEdge = drawn(borders.left);
+  const rightEdge = drawn(borders.right);
+  const textLeft = x0 + Math.min(0, resolved.indentFirstLine);
+  const ruleTop = topY + (topEdge?.spacePt ?? 0);
+  const ruleBottom = bottomY - (bottomEdge?.spacePt ?? 0);
+  const outerLeft = leftEdge ? textLeft - (leftEdge.spacePt ?? 0) - sizeOf(leftEdge) : textLeft;
+  const outerRight = rightEdge ? x1 + (rightEdge.spacePt ?? 0) + sizeOf(rightEdge) : x1;
   for (const side of ['top', 'bottom', 'left', 'right'] as const) {
-    const edge = borders[side];
-    if (!edge || edge.style === 'none') continue;
-    const gap = edge.spacePt ?? 0;
-    const top = topY + gap;
-    const bottom = bottomY - gap;
+    const edge = drawn(borders[side]);
+    if (!edge) continue;
+    const size = sizeOf(edge);
+    const across = side === 'top' || side === 'bottom';
+    const x = across
+      ? outerLeft
+      : side === 'left'
+        ? textLeft - (edge.spacePt ?? 0) - size / 2
+        : x1 + (edge.spacePt ?? 0) + size / 2;
     out.push({
       type: 'border',
       side,
-      x: pt(x0),
-      y: pt(pageHeight - top),
-      width: pt(width),
-      height: pt(Math.max(0, top - bottom)),
-      borderSizePt: edge.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
+      x: pt(x),
+      y: pt(pageHeight - ruleTop),
+      width: pt(across ? Math.max(0, outerRight - outerLeft) : 0),
+      height: pt(Math.max(0, ruleTop - ruleBottom)),
+      borderSizePt: size,
       borderColorHex: edge.colorHex ?? '000000',
       ...(edge.style !== 'single' ? { borderStyle: edge.style } : {}),
     });

@@ -11,6 +11,8 @@
 
 export { docxToHtml, docxToPages, docxToPdf, layoutDocx } from './convert';
 export { createPdfSource, openPdfPreview } from './pdfSource';
+export { readPdfAttachments } from './pdfAttachments';
+export type { PdfAttachmentFile, ReadPdfAttachmentsOptions } from './pdfAttachments';
 export type {
   HtmlResult,
   LaidOutDocx,
@@ -19,6 +21,7 @@ export type {
   LayoutOptions,
   PagedOptions,
   PageLine,
+  PdfAttachment,
   PageSize,
   PagesResult,
   PagesWriteOptions,
