@@ -318,6 +318,8 @@ function renderHtml(source: Document, options: WriteHtmlOptions, fragments = fal
   const css = [
     fontFaceCss(options.fonts ?? []),
     BASE_CSS,
+    '.dk-disclosure{margin:.75em 0}.dk-disclosure>summary{cursor:pointer;font-weight:600;padding:.25em 0}' +
+      '@media print{.dk-disclosure::details-content{content-visibility:visible;display:block}.dk-disclosure>summary{display:block}}',
     `body{--dk-desk:${options.desk ? color(options.desk) : '#e5e7eb'}}`,
     `.dk-sheet{font-family:${fontStack(body.font)};font-size:${pt(body.size)};color:${color(body.color)};line-height:${lineHeightCss(body.line ?? 1.15)}}`,
     `.dk-sheet a{color:${color(theme.link.color)};text-decoration:${theme.link.underline ? 'underline' : 'none'}}`,
@@ -361,8 +363,12 @@ function blockHtml(block: Block, ctx: Ctx): string {
   switch (block.type) {
     case 'heading':
       return headingHtml(block, ctx)
-    case 'paragraph':
-      return paragraphHtml(block, ctx)
+    case 'paragraph': {
+      const body = paragraphHtml(block, ctx)
+      return block.disclosure
+        ? `<details class="dk-disclosure"><summary>${escapeHtml(block.disclosure)}</summary>${body}</details>`
+        : body
+    }
     case 'list':
       return listHtml(block, ctx)
     case 'fields':
@@ -606,7 +612,8 @@ function inlineHtml(text: RichText, ctx: Ctx, base: InlineBase = {}): string {
         const style = sourced({ ...baseStyle, ...styleOf(inline) }, inline.source)
         if (inline.link) {
           const link = inline.link
-          const href = link.startsWith('#') ? link : /^(https?|mailto|tel|ftp):/i.test(link) ? link : undefined
+          const relative = /^\/(?!\/)/.test(link) && !/[\s\\\u0000-\u001f]/.test(link)
+          const href = link.startsWith('#') || relative || /^(https?|mailto|tel|ftp):/i.test(link) ? link : undefined
           const body = textHtml(inline.text, style, ctx, false)
           out += href ? `<a href="${escapeHtml(href)}">${body}</a>` : body
         } else {

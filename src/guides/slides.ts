@@ -2,7 +2,7 @@ import PptxGenJS from 'pptxgenjs'
 import type { Document, FigureBlock, ListItem, RichText } from '../model/types'
 import { isRichText, plainText } from '../model/inline'
 import { resolveImage } from '../model/image'
-import { figureCaption, guideBlocks, guideImageUrl } from './blocks'
+import { figureCaption, guideBlocks, guideImageUrl, guideRows } from './blocks'
 
 export interface WriteSlidesOptions {
   /** Name stored as the deck's creator when the document does not specify an author. */
@@ -79,8 +79,9 @@ export async function writeSlides(source: Document, options: WriteSlidesOptions 
   let chapter = ''
   let paragraphs: string[] = []
   let figures: FigureBlock[] = []
+  let tableShown = false
   const flush = () => {
-    if (!title && !paragraphs.length && !figures.length) return
+    if (!paragraphs.length && !figures.length && (tableShown || !title)) return
     const body = paragraphs.join('\n\n')
     addText(title || deck.title, body, label)
     for (const figure of figures) addFigure(title || deck.title, body, figure)
@@ -90,10 +91,32 @@ export async function writeSlides(source: Document, options: WriteSlidesOptions 
   for (const block of guideBlocks(source)) {
     if (block.type === 'heading') {
       flush()
+      tableShown = false
       title = plainText(block.content)
       if (block.level === 2) { chapter = title; label = 'Chapter' }
       else if (block.level > 2) label = chapter
-    } else if (block.type === 'paragraph') paragraphs.push(plainText(block.content))
+    } else if (block.type === 'table') {
+      if (paragraphs.length || figures.length) flush()
+      tableShown = true
+      const rows = guideRows(block)
+      const caption = plainText(block.caption?.text)
+      const slide = newSlide()
+      slide.addText(caption || title || deck.title, {
+        x: 0.6, y: 0.25, w: 12.1, h: 0.7, fontSize: 23, bold: true, color: '172238', fit: 'shrink',
+      })
+      const header = block.rows[0]?.role === 'header'
+      slide.addTable(rows.map((cells, i) => cells.map(text => ({
+        text, options: header && !i ? { fill: { color: accent }, color: 'FFFFFF', bold: true } : {},
+      }))), {
+        x: 0.6, y: 1.1, w: 12.1, fontSize: 15, color: '172238', margin: 0.1,
+        border: { type: 'solid', color: 'D5DFE8', pt: 0.6 }, autoPage: true, autoPageRepeatHeader: header,
+        autoPageSlideStartY: 0.6, autoPageHeaderRows: header ? 1 : 0,
+      })
+      if (block.note) paragraphs.push(plainText(block.note))
+    } else if (block.type === 'paragraph') {
+      if (block.disclosure) paragraphs.push(block.disclosure)
+      paragraphs.push(plainText(block.content))
+    }
     else if (block.type === 'figure') figures.push(block)
     else if (block.type === 'list') paragraphs.push(listText(block.items))
   }

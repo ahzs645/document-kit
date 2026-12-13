@@ -102,8 +102,11 @@ function writeBlock(block: Block, context: WriterContext, breakBefore: boolean):
     case 'heading':
       return [writeHeading(block, context, breakBefore)]
     case 'paragraph': {
-      const paragraph = writeParagraph(block, context, breakBefore)
-      return paragraph ? [paragraph] : []
+      const label = block.disclosure && writeParagraph({
+        type: 'paragraph', content: { type: 'text', bold: true, text: block.disclosure }, keepWithNext: true,
+      }, context, breakBefore)
+      const paragraph = writeParagraph(block, context, breakBefore && !label)
+      return [...(label ? [label] : []), ...(paragraph ? [paragraph] : [])]
     }
     case 'list':
       return writeList(block, context, breakBefore)

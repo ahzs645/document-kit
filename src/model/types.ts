@@ -292,6 +292,8 @@ export type ParagraphStyleName = 'normal' | 'title' | 'subtitle' | 'caption' | '
 export type ParagraphStyleRef = ParagraphStyleName | (string & {})
 
 export interface ParagraphBlock extends BlockBase {
+  /** An expandable question or label in HTML. Static writers include it above the answer. */
+  disclosure?: string
   /** Named destination for an internal link written as #name. */
   bookmark?: string
   type: 'paragraph'

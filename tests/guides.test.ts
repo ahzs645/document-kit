@@ -45,3 +45,48 @@ describe('reading guides', () => {
     expect(css).toContain('.dk-ps-Heading3')
   })
 })
+
+describe('decision guides', () => {
+  const guide = document([section([
+    heading(2, 'Select a format'),
+    { type: 'table', rows: [
+      { role: 'header', cells: ['Choice', 'Result'] },
+      { cells: ['A | B', { content: 'One copy' }] },
+      { cells: [null, 'Two copies'] },
+    ] },
+    { type: 'paragraph', disclosure: 'What if <empty>?', content: 'Select the first row.' },
+    paragraph({ type: 'text', text: 'Related guide', link: 'https://example.org/a(b)' }),
+  ])])
+
+  it('keeps tables and escapes disclosure text without scripting', () => {
+    const html = writeHtml(guide, { offline: true })
+    expect(html).toContain('<summary>What if &lt;empty&gt;?</summary>')
+    expect(html).toContain('<table')
+    const paths = writeHtml(document([section(['/help#step', '//other', '/\\other', 'javascript:alert(1)']
+      .map(link => paragraph({ type: 'text', text: 'Guide', link })))]))
+    expect(paths).toContain('href="/help#step"')
+    expect(paths).not.toContain('href="//')
+    expect(paths).not.toContain('href="/\\')
+    expect(paths).not.toContain('javascript:')
+    expect(html).not.toContain('<script')
+    const md = writeMarkdown(guide)
+    expect(md).toContain('| Choice | Result |\n| --- | --- |\n| A \\| B | One copy |')
+    expect(md).toContain('**What if \\<empty\\>?**')
+    expect(md).toContain('[Related guide](https://example.org/a%28b%29)')
+  })
+
+  it('keeps editable cells and expanded answers in slides', async () => {
+    const parts = unzipSync(await writeSlides(guide))
+    const xml = Object.entries(parts).filter(([name]) => /^ppt\/slides\/slide\d+.xml$/.test(name))
+      .map(([, part]) => strFromU8(part)).join('')
+    expect(xml).toContain('<a:tbl>')
+    expect(xml.replace(/<[^>]*>/g, '')).toContain('Two copies')
+    expect(xml).toContain('Select the first row.')
+  })
+
+  it('refuses to misalign spanned cells', () => {
+    expect(() => writeMarkdown(document([section([{ type: 'table', rows: [
+      { cells: [{ content: 'combined', colSpan: 2 }] },
+    ] }])]))).toThrow(/merged/)
+  })
+})
