@@ -183,6 +183,13 @@ export interface SheetComment {
    * `asDisplayed`. Absent ⇒ the note is only flagged in its cell.
    */
   readonly shown?: SheetNoteBox;
+  /**
+   * document-kit: the note's box as its legacy VML shape anchors it — LeftColumn,
+   * LeftOffset, TopRow, TopOffset, RightColumn, RightOffset, BottomRow,
+   * BottomOffset (cells 0-based, offsets in pixels at 96 per inch), shown or
+   * not. Kept so a note written again keeps the size it was given.
+   */
+  readonly anchor?: readonly [number, number, number, number, number, number, number, number];
 }
 
 /**

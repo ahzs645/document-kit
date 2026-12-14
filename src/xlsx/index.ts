@@ -22,6 +22,7 @@ export {
   type ConditionalRule,
   type HeaderFooterText,
   type ImageSpec,
+  type NoteSpec,
   type Password,
   type Placement,
   type PrintSpec,

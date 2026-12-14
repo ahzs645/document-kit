@@ -80,9 +80,14 @@ export function parseTablePartFull(data: Uint8Array): ParsedTablePart | undefine
   const totalsRowCount = numAttr(t, 'totalsRowCount');
   // One name a column of the range, as Excel keeps them: one missing is named
   // the way Excel would name it.
-  const named = asArray(asObj(t['tableColumns'])?.['tableColumn']).map((c) =>
-    asObj(c) ? strAttr(asObj(c)!, 'name') : undefined,
-  );
+  const tableColumns = asArray(asObj(t['tableColumns'])?.['tableColumn']);
+  const named = tableColumns.map((c) => (asObj(c) ? strAttr(asObj(c)!, 'name') : undefined));
+  // document-kit: the formula a calculated column fills its new rows with.
+  const calculated = tableColumns.map((c) => {
+    const f = asObj(c)?.['calculatedColumnFormula'];
+    const text = typeof f === 'string' ? f : typeof asObj(f)?.['#text'] === 'string' ? (asObj(f)!['#text'] as string) : undefined;
+    return text !== undefined && text.trim() !== '' ? text.trim() : undefined;
+  });
   const columns = Array.from(
     { length: ref.endColumn - ref.startColumn + 1 },
     (_, i) => named[i] ?? `Column${i + 1}`,
@@ -94,6 +99,9 @@ export function parseTablePartFull(data: Uint8Array): ParsedTablePart | undefine
     headerRowCount: numAttr(t, 'headerRowCount') ?? 1,
     ...(totalsRowCount !== undefined && totalsRowCount > 0 ? { totalsRowCount } : {}),
     ...(columns.length > 0 ? { columns } : {}),
+    ...(calculated.some((f) => f !== undefined)
+      ? { calculatedColumnFormulas: columns.map((_, i) => calculated[i]) }
+      : {}),
     showRowStripes: si ? boolAttr(si, 'showRowStripes') : false,
     showColumnStripes: si ? boolAttr(si, 'showColumnStripes') : false,
     showFirstColumn: si ? boolAttr(si, 'showFirstColumn') : false,

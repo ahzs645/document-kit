@@ -296,7 +296,7 @@ describe('the loss report', () => {
       sheets: [
         {
           ...sheet,
-          comments: [{ ref: 'A1', text: 'note', threaded: false }],
+          comments: [{ ref: 'A1', text: 'note', threaded: true }],
           formControls: [{ name: 'Check' }],
           images: [{ resourceId: id, widthPt: 10, heightPt: 10, xPt: 0, yPt: 0 }],
           charts: [{ chartPartPath: 'xl/charts/missing.xml', widthPt: 10, heightPt: 10 }],
@@ -305,8 +305,8 @@ describe('the loss report', () => {
     }
     const { losses } = writeXlsx(withExtras)
     expect(losses.map((l) => `${l.severity} ${l.feature}`).sort()).toEqual([
+      'degraded comments',
       'dropped charts',
-      'dropped comments',
       'dropped embeddedObjects',
       'dropped formControls',
       'dropped images',

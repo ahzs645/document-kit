@@ -95,7 +95,13 @@ change while it is written. The same description always gives the same bytes.
   workbook it is writing. A series sets its colour, line width and dash, `line: false` (markers only) and its
   marker; the axes set titles, `min`/`max`, `majorUnit`, number format, gridlines, and `date: true` for a date
   axis.
-- **Tables** (`tables`) are Excel tables over a range whose first row is the header.
+- **Tables** (`tables`) are Excel tables over a range whose first row is the header. `formulas` makes columns
+  calculated: `{ Length: 'LEN(Entries[[#This Row],[Text]])' }` is the formula Excel fills into the column's new rows
+  (the cells already in the range keep what `rows` gave them).
+- **Notes** (`notes`) are cell comments in Excel's legacy form: `{ at: 'B1', text, author, width, height, shown }`.
+  The text is a string or runs; with an `author` it starts with the author's name in bold, as Excel writes it. The
+  box is 108 × 59.25 points unless `width` and `height` say otherwise, placed where Excel puts a new note (a column
+  to the right, from the row above) and hidden until the pointer is over the cell unless `shown`.
 - **Print**: orientation, paper (`letter`, `a4`, … or Excel's number), scale or `fitTo`, margins (inches), the
   print `area` and title rows and columns (written as the `_xlnm` names), gridlines, headings, centring, header and
   footer (`{ left, center, right }` in Excel's `&` codes), page breaks.
@@ -143,13 +149,15 @@ Read and written, a workbook keeps:
 - pictures and charts at the cells they were pinned to; a chart part's own XML as it was (its cell references,
   axes, markers and line styles), unless it refers to parts of its own; drawn shapes as text boxes (their box, preset
   outline, fill, line and text);
+- legacy notes (comments) with their runs and boxes; a table's calculated column formulas;
 - the theme part, byte for byte; `docProps/core.xml` and `app.xml` (application, company, manager).
 
 Writing the tree it read gives the same tree again, and writing that gives the same bytes.
 
 ## The loss report
 
-`losses` lists what the tree carries, or the source package held, that the file does not: comments, slicers, form
+`losses` lists what the tree carries, or the source package held, that the file does not: a threaded comment's
+conversation (written as a note), slicers, form
 and ActiveX controls, pivot tables (written as plain cells), a picture in a cell (a rich value; its stand-in value
 is kept), embedded objects, a chart that refers to parts of its own (redrawn from its cache), a group of shapes or a
 shape with a custom outline, a shape's gradient, shadow or rotation, a picture in a format that cannot be embedded,
@@ -160,8 +168,8 @@ was left behind that the tree knew of.
 ## What it does not do
 
 - It does not calculate. A formula's cached value is what the caller gives (or Excel computes on open).
-- It writes no comments, slicers, pivot tables, sparkline groups beyond the flat model, form controls, macros or
-  in-cell pictures.
+- It writes no threaded comments (only notes), slicers, pivot tables, sparkline groups beyond the flat model, form
+  controls, macros or in-cell pictures.
 - A chart the builder writes is one chart group (no combination charts, secondary axes, trendlines, error bars or
   data labels yet); a chart read from a file is kept as its own XML, or redrawn from the kit's chart model, which
   keeps type, series, categories, colours, title and legend only.

@@ -227,6 +227,8 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
       };
 
   const sheetsOut: Array<Sheet> = [];
+  // document-kit: the comments parts and the note drawings the writer writes again.
+  const notesParts = new Set<string>();
   // Embedded files (`<oleObject progId="Package">` and friends) that no page can
   // show: counted here and reported once, rather than dropped in silence.
   let embeddedObjects = 0;
@@ -477,7 +479,10 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
       for (const rel of wsRels) {
         if (!isOoxmlRel(rel.type, 'comments')) continue;
         const part = pkg.resolveRelatedPart(resolved.path, rel);
-        if (part) resolvedComments.push(...parseLegacyComments(part.data));
+        if (part) {
+          resolvedComments.push(...parseLegacyComments(part.data));
+          notesParts.add(part.path);
+        }
       }
       for (const rel of wsRels) {
         if (!rel.type.endsWith(THREADED_COMMENTS_REL_TAIL)) continue;
@@ -514,6 +519,10 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     const legacyVml = readLegacyVml(pkg, resolved.path, wsRels, worksheet, colUnit);
     if (comments && legacyVml.notes.length > 0) {
       comments = withShownNotes(comments, legacyVml.notes, worksheet, colUnit);
+      // The drawing's notes are written again; its controls are reported apart.
+      const vmlRel = wsRels.find((r) => r.id === worksheet.legacyDrawingRelId);
+      const vmlPart = vmlRel ? pkg.resolveRelatedPart(resolved.path, vmlRel) : undefined;
+      if (vmlPart) notesParts.add(vmlPart.path);
     }
 
     let formControls: Array<SheetFormControl> | undefined;
@@ -668,7 +677,10 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const themePart = themePartOf(pkg, workbookRels);
   const appData = pkg.getPart(APP_PROPS_PART);
   const appProperties = appData ? parseAppProperties(appData) : undefined;
-  const unmodelledParts = pkg.listParts().filter((p) => UNMODELLED_PART.test(p)).sort();
+  const unmodelledParts = pkg
+    .listParts()
+    .filter((p) => UNMODELLED_PART.test(p) && !notesParts.has(p) && !notesParts.has(p.replace(/\/_rels\/([^/]+)\.rels$/, '/$1')))
+    .sort();
 
   return {
     kind: 'sheet',
@@ -696,8 +708,9 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   };
 }
 
-// document-kit: parts of a package the SheetDoc does not model. Comments and
-// controls are read for display but not written back, so they are here too.
+// document-kit: parts of a package the SheetDoc does not model. Controls are read
+// for display but not written back, so they are here too; a sheet's legacy notes
+// (its comments part and their VML drawing) are written again and left out.
 const UNMODELLED_PART =
   /^(xl\/(vbaProject\.bin|pivotTables\/|pivotCache\/|slicers\/|slicerCaches\/|timelines\/|timelineCaches\/|externalLinks\/|connections\.xml|queryTables\/|ctrlProps\/|activeX\/|embeddings\/|comments\d*\.xml|threadedComments\/|persons\/|richData\/|customProperty|webextensions\/|model\/|printerSettings\/|diagrams\/|charts\/(?:_rels\/)?(?:style|colors)\d*\.xml|drawings\/vmlDrawing)|customXml\/|docProps\/custom\.xml)/i;
 
@@ -1107,9 +1120,9 @@ function withShownNotes(
   worksheet: ParsedWorksheet,
   colUnitTwips?: number,
 ): Array<SheetComment> {
-  const shown = new Map<string, VmlNote>();
-  for (const n of notes) if (n.visible) shown.set(`${n.row}:${n.column}`, n);
-  if (shown.size === 0) return [...comments];
+  const byCell = new Map<string, VmlNote>();
+  for (const n of notes) byCell.set(`${n.row}:${n.column}`, n);
+  if (byCell.size === 0) return [...comments];
   const colWidthPt = makeColWidthPt(worksheet, colUnitTwips);
   const rowHeightPt = makeRowHeightPt(worksheet);
   const along = trackPt;
@@ -1121,18 +1134,21 @@ function withShownNotes(
     } catch {
       return c;
     }
-    const note = shown.get(`${cell.row}:${cell.column}`);
+    const note = byCell.get(`${cell.row}:${cell.column}`);
     if (!note) return c;
+    // document-kit: the anchor, shown or not, so the note is written again at its size.
+    const anchored: SheetComment = note.anchor ? { ...c, anchor: note.anchor } : c;
+    if (!note.visible) return anchored;
     let box = note.anchor ? anchoredBox(note.anchor, colWidthPt, rowHeightPt) : undefined;
     if (!box && note.box && note.box.xPt >= 0 && note.box.yPt >= 0) box = note.box;
-    if (!box) return c;
+    if (!box) return anchored;
     // The line runs to the cell's top-right corner — its merge's, when the
     // note sits on the first cell of one.
     const merge = worksheet.merges.find(
       (m) => m.startRow === cell.row && m.startColumn === cell.column,
     );
     return {
-      ...c,
+      ...anchored,
       shown: {
         ...box,
         cornerXPt: along((merge?.endColumn ?? cell.column) + 1, 0, colWidthPt),

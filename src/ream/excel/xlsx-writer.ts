@@ -25,6 +25,7 @@
 import type { DocumentWriter, WriteResult } from '../core/ir/adapters';
 import type {
   Sheet,
+  SheetComment,
   SheetAnchorPoint,
   SheetChartRef,
   SheetDoc,
@@ -83,6 +84,10 @@ const REL_DRAWING = `${RELS}/drawing`;
 const REL_CHART = `${RELS}/chart`;
 const REL_IMAGE = `${RELS}/image`;
 const REL_HYPERLINK = `${RELS}/hyperlink`;
+const REL_COMMENTS = `${RELS}/comments`;
+const REL_VML_DRAWING = `${RELS}/vmlDrawing`;
+const CT_COMMENTS = 'application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml';
+const CT_VML = 'application/vnd.openxmlformats-officedocument.vmlDrawing';
 const REL_SHEET_METADATA = `${RELS}/sheetMetadata`;
 const REL_EXTENDED_PROPERTIES = `${RELS}/extended-properties`;
 const REL_CORE_PROPERTIES =
@@ -155,7 +160,9 @@ export function writeXlsx(sheet: SheetDoc, options: XlsxWriteOptions = {}): Writ
   const sheetEntries: Array<SheetEntry> = [];
   const workbookRels: Array<Relationship> = [];
   const media = new Map<string, string>(); // resource id → media part path
+  const commentParts: Array<OpcPart> = [];
   let tableCounter = 0;
+  let commentCounter = 0;
   let drawingCounter = 0;
   let chartCounter = 0;
   let dynamicArrays = false;
@@ -214,12 +221,26 @@ export function writeXlsx(sheet: SheetDoc, options: XlsxWriteOptions = {}): Writ
       wsRels.push({ id: hRid, type: REL_HYPERLINK, target, targetMode: 'External' });
     });
 
+    // document-kit: §18.7 the sheet's notes — a comments part for what they say and a
+    // legacy VML drawing for their boxes, which <legacyDrawing> names.
+    let legacyDrawingRelId: string | undefined;
+    if (s.comments && s.comments.length > 0) {
+      const cid = ++commentCounter;
+      wsRels.push(rel(`rIdCmt${cid}`, REL_COMMENTS, `../comments${cid}.xml`));
+      legacyDrawingRelId = `rIdVml${cid}`;
+      wsRels.push(rel(legacyDrawingRelId, REL_VML_DRAWING, `../drawings/vmlDrawing${cid}.vml`));
+      commentParts.push(
+        { path: `xl/comments${cid}.xml`, data: encoder.encode(commentsXml(s.comments)), contentType: CT_COMMENTS },
+        { path: `xl/drawings/vmlDrawing${cid}.vml`, data: encoder.encode(notesVml(s.comments, cid)), contentType: CT_VML },
+      );
+    }
+
     if (wsRels.length > 0) worksheetRels.push({ sourcePart: wsPath, relationships: wsRels });
 
     if (s.grid.cells.some((c) => c.dynamicArray)) dynamicArrays = true;
     worksheetParts.push({
       path: wsPath,
-      data: encoder.encode(worksheetXml(s.grid, tableRelIds, drawingRelId, hyperlinkRelIds)),
+      data: encoder.encode(worksheetXml(s.grid, tableRelIds, drawingRelId, hyperlinkRelIds, legacyDrawingRelId)),
       contentType: CT_WORKSHEET,
     });
     workbookRels.push(rel(rid, REL_WORKSHEET, `worksheets/sheet${idx}.xml`));
@@ -285,6 +306,7 @@ export function writeXlsx(sheet: SheetDoc, options: XlsxWriteOptions = {}): Writ
       },
       ...worksheetParts,
       ...tableParts,
+      ...commentParts,
       ...drawingParts,
       ...mediaParts,
       {
@@ -305,7 +327,10 @@ export function writeXlsx(sheet: SheetDoc, options: XlsxWriteOptions = {}): Writ
       ...worksheetRels,
       ...drawingRels,
     ],
-    defaultsByExtension: mediaDefaults(mediaParts),
+    defaultsByExtension: {
+      ...mediaDefaults(mediaParts),
+      ...(commentParts.length > 0 ? { vml: CT_VML } : {}),
+    },
   });
 
   return { bytes, losses };
@@ -353,8 +378,9 @@ function reportSheetLosses(s: Sheet, losses: Array<Loss>): void {
   const drop = (feature: string, detail: string, severity: Loss['severity'] = 'dropped'): void => {
     losses.push({ severity, feature, detail, where });
   };
-  if (s.comments && s.comments.length > 0) {
-    drop('comments', `${s.comments.length} cell comment(s) not written`);
+  const threaded = (s.comments ?? []).filter((c) => c.threaded).length;
+  if (threaded > 0) {
+    drop('comments', `${threaded} threaded comment(s) written as notes, without their replies' thread`, 'degraded');
   }
   if (s.slicers && s.slicers.length > 0) drop('slicers', `${s.slicers.length} slicer(s) not written`);
   if (s.formControls && s.formControls.length > 0) {
@@ -917,6 +943,7 @@ function worksheetXml(
   tableRelIds: ReadonlyArray<string> = [],
   drawingRelId?: string,
   hyperlinkRelIds: ReadonlyMap<number, string> = new Map(),
+  legacyDrawingRelId?: string,
 ): string {
   const dimension =
     grid.maxRow >= 0 && grid.maxColumn >= 0
@@ -1000,6 +1027,7 @@ function worksheetXml(
     breaksXml('colBreaks', grid.colBreaks) +
     // §18.3.1.99 child order: <drawing> precedes <tableParts>, both before extLst.
     (drawingRelId ? `<drawing r:id="${drawingRelId}"/>` : '') +
+    (legacyDrawingRelId ? `<legacyDrawing r:id="${legacyDrawingRelId}"/>` : '') +
     (tableRelIds.length > 0
       ? `<tableParts count="${tableRelIds.length}">${tableRelIds
           .map((id) => `<tablePart r:id="${id}"/>`)
@@ -1218,8 +1246,13 @@ function tableXml(t: ExcelTable, id: number): string {
   const ncols = t.ref.endColumn - t.ref.startColumn + 1;
   const columns = Array.from(
     { length: ncols },
-    (_, c) =>
-      `<tableColumn id="${c + 1}" name="${escapeAttr(t.columns?.[c] ?? `Column${c + 1}`)}"/>`,
+    (_, c) => {
+      const open = `<tableColumn id="${c + 1}" name="${escapeAttr(t.columns?.[c] ?? `Column${c + 1}`)}"`;
+      const formula = t.calculatedColumnFormulas?.[c];
+      return formula !== undefined
+        ? `${open}><calculatedColumnFormula>${escapeText(formula)}</calculatedColumnFormula></tableColumn>`
+        : `${open}/>`;
+    },
   ).join('');
   const styleInfo = t.styleName
     ? `<tableStyleInfo name="${escapeAttr(t.styleName)}" showFirstColumn="${
@@ -1539,6 +1572,99 @@ function formulaXml(cell: WorksheetCell): string {
 // ── sharedStrings.xml ──────────────────────────────────────────────────────
 
 // document-kit: a string with per-run formatting is written as its runs.
+// ── notes (§18.7 + the legacy VML drawing) ──────────────────────────────────
+
+// document-kit: xl/commentsN.xml. The text is written run by run as the note
+// keeps it (Excel's bold "Author:" line included); a note with no runs gets that
+// line from its author, as Excel writes one.
+function commentsXml(comments: ReadonlyArray<SheetComment>): string {
+  const authors: Array<string> = [];
+  const authorId = (a: string): number => {
+    let i = authors.indexOf(a);
+    if (i < 0) i = authors.push(a) - 1;
+    return i;
+  };
+  const list = comments
+    .map((c) => {
+      const id = authorId(c.author ?? '');
+      const runs: ReadonlyArray<SheetRichRun> =
+        c.runs && c.runs.length > 0
+          ? c.runs
+          : c.author
+            ? [
+                { text: `${c.author}:`, bold: true, sizePt: 9, fontName: 'Tahoma' },
+                { text: `\n${c.text}`, sizePt: 9, fontName: 'Tahoma' },
+              ]
+            : [{ text: c.text, sizePt: 9, fontName: 'Tahoma' }];
+      return `<comment ref="${escapeAttr(c.ref.replace(/\$/g, ''))}" authorId="${id}"><text>${runs
+        .map(richRunXml)
+        .join('')}</text></comment>`;
+    })
+    .join('');
+  return (
+    XML_DECL +
+    `<comments xmlns="${MAIN_NS}"><authors>${authors
+      .map((a) => `<author>${escapeText(a)}</author>`)
+      .join('')}</authors><commentList>${list}</commentList></comments>`
+  );
+}
+
+// document-kit: xl/drawings/vmlDrawingN.vml — one Note shape per comment, at its
+// anchor (Excel's default box beside the cell when it has none), hidden unless
+// the note is shown. Shape ids follow Excel's: 1024 per drawing.
+function notesVml(comments: ReadonlyArray<SheetComment>, part: number): string {
+  const shapes = comments
+    .map((c, i) => {
+      let cell: { row: number; column: number };
+      try {
+        cell = cellOf(c.ref);
+      } catch {
+        return '';
+      }
+      const a =
+        c.anchor ??
+        ([
+          cell.column + 1,
+          15,
+          Math.max(cell.row - 1, 0),
+          cell.row === 0 ? 2 : 10,
+          cell.column + 3,
+          15,
+          Math.max(cell.row - 1, 0) + 4,
+          cell.row === 0 ? 16 : 4,
+        ] as const);
+      const visible = c.shown !== undefined;
+      const w = c.shown?.widthPt ?? 108;
+      const h = c.shown?.heightPt ?? 59.25;
+      return (
+        `<v:shape id="_x0000_s${part * 1024 + i + 1}" type="#_x0000_t202" style="position:absolute;margin-left:0;margin-top:0;width:${w}pt;height:${h}pt;z-index:${
+          i + 1
+        };visibility:${visible ? 'visible' : 'hidden'}" fillcolor="#${c.shown?.fillHex ?? 'ffffe1'}" o:insetmode="auto">` +
+        `<v:fill color2="#${c.shown?.fillHex ?? 'ffffe1'}"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/>` +
+        `<v:textbox style="mso-direction-alt:auto"><div style="text-align:${c.shown?.textAlign ?? 'left'}"></div></v:textbox>` +
+        `<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${a.join(', ')}</x:Anchor><x:AutoFill>False</x:AutoFill>` +
+        `<x:Row>${cell.row}</x:Row><x:Column>${cell.column}</x:Column>${visible ? '<x:Visible/>' : ''}</x:ClientData></v:shape>`
+      );
+    })
+    .join('');
+  return (
+    '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">' +
+    `<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="${part}"/></o:shapelayout>` +
+    '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>' +
+    shapes +
+    '</xml>'
+  );
+}
+
+// "B12" → 0-based row and column.
+function cellOf(ref: string): { row: number; column: number } {
+  const m = /^\$?([A-Z]{1,3})\$?(\d+)$/i.exec(ref.trim());
+  if (!m) throw new Error(`not a cell: ${ref}`);
+  let column = 0;
+  for (const ch of m[1]!.toUpperCase()) column = column * 26 + (ch.charCodeAt(0) - 64);
+  return { row: Number(m[2]) - 1, column: column - 1 };
+}
+
 function sharedStringsXml(
   strings: ReadonlyArray<string>,
   runs?: ReadonlyArray<ReadonlyArray<SheetRichRun> | undefined>,

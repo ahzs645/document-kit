@@ -461,6 +461,12 @@ export interface ExcelTable {
    * structured reference (`tblIncome[Amount]`) names a column by.
    */
   readonly columns?: ReadonlyArray<string>;
+  /**
+   * document-kit: §18.5.1.1 `<calculatedColumnFormula>` — the formula Excel
+   * fills into a column's new rows, by column (undefined for a plain column).
+   * Written without `=`, as the part keeps it.
+   */
+  readonly calculatedColumnFormulas?: ReadonlyArray<string | undefined>;
   readonly showRowStripes: boolean;
   readonly showColumnStripes: boolean;
   readonly showFirstColumn: boolean;

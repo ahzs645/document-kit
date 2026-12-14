@@ -30,6 +30,7 @@ import type {
 import type {
   Sheet,
   SheetChartRef,
+  SheetComment,
   SheetDoc,
   SheetDrawingAnchor,
   SheetImageRef,
@@ -296,6 +297,26 @@ export interface TableSpec {
   readonly columns?: ReadonlyArray<string>
   readonly autoFilter?: boolean
   readonly stripes?: boolean
+  /**
+   * Calculated columns, by column name: the formula (without `=`) Excel fills into the column's new rows
+   * (`{ Length: 'LEN(Table1[[#This Row],[Text]])' }`). The cells already in the range keep what `rows` gave them.
+   */
+  readonly formulas?: Readonly<Record<string, string>>
+}
+
+/**
+ * A cell note (a legacy comment): flagged by a red corner in its cell, shown in a box when the pointer is over it, or
+ * all the time when `shown`. With an `author`, the text starts with the author's name in bold, as Excel writes it.
+ */
+export interface NoteSpec {
+  /** The cell the note belongs to (`'B1'`). */
+  readonly at: string
+  readonly text: string | ReadonlyArray<TextRun | string>
+  readonly author?: string
+  /** The box's size in points (default 108 × 59.25, Excel's own). */
+  readonly width?: number
+  readonly height?: number
+  readonly shown?: boolean
 }
 
 /** One sheet. */
@@ -319,6 +340,7 @@ export interface SheetSpec {
   readonly textBoxes?: ReadonlyArray<TextBoxSpec>
   readonly charts?: ReadonlyArray<ChartSpec>
   readonly tables?: ReadonlyArray<TableSpec>
+  readonly notes?: ReadonlyArray<NoteSpec>
   readonly print?: PrintSpec
   readonly view?: ViewSpec
   readonly tabColor?: Color
@@ -891,6 +913,8 @@ function compileSheet(spec: SheetSpec, index: number, ctx: Ctx, names: Array<Def
     }
   })
 
+  const notes: Array<SheetComment> = (spec.notes ?? []).map((n) => noteOf(n, grid))
+
   const charts: Array<SheetChartRef> = (spec.charts ?? []).map((ch) => {
     const placed = anchorOf({ width: 480, height: 288, ...ch }, grid)
     const path = `xl/charts/builder${++ctx.chartCount}.xml`
@@ -916,8 +940,14 @@ function compileSheet(spec: SheetSpec, index: number, ctx: Ctx, names: Array<Def
       const text = cell?.type === 's' ? ctx.strings[Number(cell.rawValue)] : cell?.rawValue
       names.push(given ?? (text || `Column${c - ref.startColumn + 1}`))
     }
+    const formulas = names.map((n) => t.formulas?.[n])
+    const unknown = Object.keys(t.formulas ?? {}).filter((n) => !names.includes(n))
+    if (unknown.length > 0) {
+      throw new Error(`document-kit/xlsx: table ${t.range} has no column ${unknown.map((n) => `"${n}"`).join(', ')}`)
+    }
     return {
       ref,
+      ...(formulas.some((f) => f !== undefined) ? { calculatedColumnFormulas: formulas } : {}),
       name: t.name ?? `Table${index + 1}_${ti + 1}`,
       styleName: t.style ?? 'TableStyleMedium2',
       headerRowCount: 1,
@@ -1051,6 +1081,73 @@ function compileSheet(spec: SheetSpec, index: number, ctx: Ctx, names: Array<Def
     ...(charts.length > 0 ? { charts } : {}),
     ...(images.length > 0 ? { images } : {}),
     ...(textBoxes.length > 0 ? { textBoxes } : {}),
+    ...(notes.length > 0 ? { comments: notes } : {}),
+  }
+}
+
+// Excel's own note box: 144 × 79 pixels.
+const NOTE_WIDTH_PT = 108
+const NOTE_HEIGHT_PT = 59.25
+
+/**
+ * A note as the tree keeps it. Its box is anchored where Excel puts a new note — one column to the right of its cell,
+ * 15 pixels in, from the row above (2 pixels down on the first row) — and runs over the columns and rows its size
+ * covers on this sheet.
+ */
+function noteOf(n: NoteSpec, grid: Grid): SheetComment {
+  const at = parseCell(n.at)
+  const body = typeof n.text === 'string' ? [richRun(n.text)] : n.text.map(richRun)
+  const text = body.map((r) => r.text).join('')
+  const runs: Array<SheetRichRun> = n.author
+    ? [
+        { text: `${n.author}:`, bold: true, sizePt: 9, fontName: 'Tahoma' },
+        ...(typeof n.text === 'string' ? [{ text: `\n${text}`, sizePt: 9, fontName: 'Tahoma' }] : [{ text: '\n', sizePt: 9, fontName: 'Tahoma' }, ...body]),
+      ]
+    : typeof n.text === 'string'
+      ? [{ text, sizePt: 9, fontName: 'Tahoma' }]
+      : body
+  const px = (pt: number): number => Math.round(pt / POINTS_PER_PIXEL)
+  const walk = (start: number, startOffPx: number, lengthPt: number, size: (i: number) => number): [number, number] => {
+    let i = start
+    let left = lengthPt + startOffPx * POINTS_PER_PIXEL
+    while (left > size(i) && i < start + 16384) {
+      left -= size(i)
+      i++
+    }
+    return [i, px(left)]
+  }
+  const sum = (end: number, size: (i: number) => number): number => {
+    let total = 0
+    for (let i = 0; i < end; i++) total += size(i)
+    return total
+  }
+  const leftCol = at.column + 1
+  const topRow = Math.max(at.row - 1, 0)
+  const topOff = at.row === 0 ? 2 : 10
+  const [rightCol, rightOff] = walk(leftCol, 15, n.width ?? NOTE_WIDTH_PT, grid.colPt)
+  const [bottomRow, bottomOff] = walk(topRow, topOff, n.height ?? NOTE_HEIGHT_PT, grid.rowPt)
+  return {
+    ref: cellAddress(at.row, at.column),
+    ...(n.author ? { author: n.author } : {}),
+    text,
+    runs,
+    threaded: false,
+    anchor: [leftCol, 15, topRow, topOff, rightCol, rightOff, bottomRow, bottomOff],
+    ...(n.shown
+      ? {
+          shown: {
+            xPt: sum(leftCol, grid.colPt) + 15 * POINTS_PER_PIXEL,
+            yPt: sum(topRow, grid.rowPt) + topOff * POINTS_PER_PIXEL,
+            widthPt: n.width ?? NOTE_WIDTH_PT,
+            heightPt: n.height ?? NOTE_HEIGHT_PT,
+            cornerXPt: sum(at.column + 1, grid.colPt),
+            cornerYPt: sum(at.row, grid.rowPt),
+            fillHex: 'FFFFE1',
+            lineHex: '000000',
+            shadow: true,
+          },
+        }
+      : {}),
   }
 }
 
