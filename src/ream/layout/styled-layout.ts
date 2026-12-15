@@ -118,6 +118,7 @@ import { fontSlotOf, scriptForCodepoint } from '../core/fonts/scripts';
 import { prepareImage } from '../core/images';
 import { isEmf, readEmf } from '../core/metafile/emf';
 import { isWmf, readWmf } from '../core/metafile/wmf';
+import { isSvg, readSvg } from '../core/metafile/svg';
 import { analyzeString, hasBidiCharacters, segmentLevels } from '../core/bidi';
 import {
   FORCED_BREAK,
@@ -3580,6 +3581,8 @@ function metafileDrawing(
                 ...prim.stroke,
                 ...(strokeHex !== undefined ? { colorHex: strokeHex } : {}),
                 widthPt: Math.max(0.25, prim.stroke.widthPt * sx),
+                // document-kit: the dashes are in the picture's units too.
+                ...(prim.stroke.dash ? { dash: prim.stroke.dash.map((d) => d * sx) } : {}),
               },
             }
           : {}),
@@ -3605,11 +3608,15 @@ function metafileDrawing(
     // §2.1.2.4 — the point is the text's TOP unless TA_BASELINE says otherwise,
     // and a baseline sits about four fifths of the em below the top.
     const baselineY = mapY(prim.y) - (prim.alignBaseline ? 0 : sizePt * 0.8);
+    // document-kit: a turned line is centred or right-aligned ALONG its own
+    // direction, so the shift turns with it (an SVG axis title, anchored in
+    // its middle and turned a quarter, stood beside its point instead).
+    const turn = ((prim.escapement ?? 0) / 10) * (Math.PI / 180);
     texts.push({
       seq: seq++,
       line,
-      x: mapX(prim.x) + shift,
-      y: baselineY,
+      x: mapX(prim.x) + shift * Math.cos(turn),
+      y: baselineY + shift * Math.sin(turn),
       // The escapement turns the text about its own origin, in tenths of a
       // degree counter-clockwise — the same direction a chart's labels turn.
       ...(prim.escapement ? { rotationDeg: prim.escapement / 10 } : {}),
@@ -4178,9 +4185,11 @@ function collectImageResources(
     // MS-EMF / MS-WMF — a drawing program, not a raster. It is read here into
     // the primitives the layout draws; nothing embeds it, so it takes no
     // resource name.
-    if (isEmf(bytes) || isWmf(bytes)) {
+    // document-kit: an SVG (a Word file's `asvg:svgBlip`) is read into the same
+    // primitives, and drawn as vectors as a metafile is.
+    if (isEmf(bytes) || isWmf(bytes) || isSvg(bytes)) {
       try {
-        const metafile = isEmf(bytes) ? readEmf(bytes) : readWmf(bytes);
+        const metafile = isEmf(bytes) ? readEmf(bytes) : isWmf(bytes) ? readWmf(bytes) : readSvg(bytes);
         // §2.3.1 — except for the bitmaps it BLITS, which are rasters like any
         // other: each is entered as a resource of its own, so everything
         // downstream embeds and names it without a nested channel of its own.

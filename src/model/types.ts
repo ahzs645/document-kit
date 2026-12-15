@@ -177,10 +177,17 @@ export type ImageFormat = 'png' | 'jpeg'
  * header ({@link imageInfo}). The format is read from the bytes when absent.
  */
 export interface ImageData {
+  /** The picture as a PNG or JPEG file; with `svg`, the raster shown where SVG is not read (Word before 2016). */
   bytes: Uint8Array
   format?: ImageFormat
   width?: number
   height?: number
+  /**
+   * The same picture as an SVG document, drawn as vectors: kept in the Word file (Office's `asvg:svgBlip`, with
+   * `bytes` as its fallback), drawn as paths and text in the PDF and the page pictures, and inline in the HTML. Give
+   * `width` and `height` (its size in pixels, for its proportions) when `bytes` is drawn at another scale.
+   */
+  svg?: string
 }
 
 /* ------------------------------------------------------------------ shared block parts */

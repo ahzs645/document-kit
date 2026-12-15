@@ -418,6 +418,16 @@ function resolveMcTree(node: PoNode): PoNode {
   return changed ? { ...node, [tag]: resolved } : node;
 }
 
+/** The first descendant with this local name, whatever prefix its namespace was given. */
+function findLocal(node: PoNode, name: string): PoNode | undefined {
+  for (const child of poChildren(node)) {
+    if (poIsLocal(child, name)) return child;
+    const found = findLocal(child, name);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Parse a `<w:drawing>` (ECMA-376 Part 1 §20) into a {@link DrawingContent}. The
  * `a:graphicData` `@uri` selects the branch: a `wps:wsp` shape, a chart, a
@@ -578,7 +588,11 @@ export function parseDrawing(
 
   // Picture path: a:blip r:embed + extent.
   const blip = poFindDescendant(anchor, 'a:blip');
-  const rId = blip ? poAttr(blip, 'embed') : undefined;
+  // document-kit: Office's 2016 SVG extension puts the picture's vector twin
+  // in the blip's `a:extLst` as `asvg:svgBlip`; the blip's own part is the PNG
+  // it falls back to. The SVG is read into vectors (core/metafile/svg.ts).
+  const svgBlip = blip ? findLocal(blip, 'svgBlip') : undefined;
+  const rId = (svgBlip ? poAttr(svgBlip, 'embed') : undefined) ?? (blip ? poAttr(blip, 'embed') : undefined);
   if (extentCx !== undefined && extentCy !== undefined && rId) {
     const crop = parseSrcRect(poFindDescendant(anchor, 'a:srcRect'));
     // §20.1.7.6 — a picture may be turned in its frame. crop-pixel.docx tilts

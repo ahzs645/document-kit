@@ -332,8 +332,19 @@ Each change is marked in the source with a `document-kit:` comment unless noted.
     drawing that holds its notes, among the unmodelled parts. `ExcelTable.calculatedColumnFormulas` keeps each
     column's `<calculatedColumnFormula>`, read and written. Pinned by `tests/xlsx/notes-tables.test.ts`.
 
+29. **SVG pictures drawn as vectors** (`core/metafile/svg.ts`, new; `word/drawing-parser.ts`,
+    `layout/styled-layout.ts`, marked `document-kit:`). Upstream drew only a blip's own part, so a Word file's
+    `asvg:svgBlip` (Office's 2016 SVG extension) showed its PNG fallback. The drawing parser now takes the
+    `svgBlip`'s part where there is one; the layout reads an SVG resource into a `MetaPicture` beside EMF and WMF,
+    so it is drawn as paths and text in the PDF, the page pictures and the HTML. The reader takes the static subset
+    a chart is drawn with (shapes, paths with arcs, nested `svg`, transforms, `style` declarations, `text` and
+    `tspan`, embedded PNGs) and lists what it leaves out in `skipped`; a translucent paint is composited over white
+    paper. Two fixes in `metafileDrawing` serve every metafile: a pen's dashes are scaled with its width, and a
+    centred or right-aligned label is shifted along its own turn. Pinned by `tests/ream/svg-picture.test.ts` and
+    `tests/layout/svg-figures.test.ts`.
+
 Nothing else differs. `diff -r` against the upstream tree, after running the rewrite script
-over a fresh copy, shows only the twenty-eight changes above.
+over a fresh copy, shows only the twenty-nine changes above.
 
 ## Bringing in a newer upstream
 
@@ -347,7 +358,7 @@ over a fresh copy, shows only the twenty-eight changes above.
    `FIXED_MTIME`, a `w:r` split for complex fields, every fallback to the global `fetch` in
    `core/fonts`, `core/converter` and `excel`, `familyNamesInFlow`, `w:vAlign`, PAGEREF and
    body fields, §17.4.66 border conflicts, `w:keepNext` in table rows, and the two foot-frame
-   checks of changes 10 and 11, the no-break hyphen of change 12, percentage widths with their sign of change 13, the stand-in grid of change 14, border widths of change 15, the `compact` option of change 16, synthetic faces for embedded families of change 18, CFF faces in the PDF of change 19, band pictures behind the page of change 20, framed pictures of change 21, extension and legacy kerning of change 22, `kernAsAsked` of change 23, `w:w` read of change 24, the text state after a picture of change 25, the xlsx reader and writer additions of change 26, paragraph side rules of change 27, notes and calculated columns of change 28). Search for
+   checks of changes 10 and 11, the no-break hyphen of change 12, percentage widths with their sign of change 13, the stand-in grid of change 14, border widths of change 15, the `compact` option of change 16, synthetic faces for embedded families of change 18, CFF faces in the PDF of change 19, band pictures behind the page of change 20, framed pictures of change 21, extension and legacy kerning of change 22, `kernAsAsked` of change 23, `w:w` read of change 24, the text state after a picture of change 25, the xlsx reader and writer additions of change 26, paragraph side rules of change 27, notes and calculated columns of change 28, the SVG pictures of change 29). Search for
    `document-kit:` in the old tree to find each place. Search for new uses of
    `fetch`, `XMLHttpRequest` and `node:` in `src/ream` and treat any as change 4.
 5. Check `src/layout` still compiles against the internals it imports (`core/converter/project`,

@@ -42,7 +42,7 @@ import type {
   TocBlock,
 } from '../model/types'
 import type { WriterContext } from './context'
-import { blankChildren, croppedPixels, imageRun, inlineChildren } from './inline'
+import { blankChildren, croppedPixels, imageMedia, imageRun, inlineChildren } from './inline'
 import {
   alignment,
   captionParagraph,
@@ -340,8 +340,7 @@ function writeFloatingImage(block: FloatingImageBlock, context: WriterContext, b
   }
   const margin = block.box !== 'page' && block.relativeTo === 'margin'
   const run = new ImageRun({
-    type: info.format === 'jpeg' ? 'jpg' : 'png',
-    data: block.image.bytes,
+    ...imageMedia(block.image, info),
     transformation: { width: pixels(box.width), height: pixels(box.height) },
     ...(block.alt ? { altText: { name: block.alt, description: block.alt, title: block.alt } } : {}),
     floating: {

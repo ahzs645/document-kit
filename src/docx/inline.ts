@@ -112,6 +112,15 @@ export interface PictureLook {
   border?: { width: number; color: string }
 }
 
+/**
+ * The media an `ImageRun` writes: the raster, or the SVG with the raster as its fallback (Office's `asvg:svgBlip`
+ * extension).
+ */
+export function imageMedia(image: InlineImage['image'], info: { format: 'png' | 'jpeg' }) {
+  const raster = { type: info.format === 'jpeg' ? ('jpg' as const) : ('png' as const), data: image.bytes }
+  return image.svg ? { type: 'svg' as const, data: new TextEncoder().encode(image.svg), fallback: raster } : raster
+}
+
 export function imageRun(
   image: InlineImage['image'],
   width: number,
@@ -122,8 +131,7 @@ export function imageRun(
   const info = resolveImage(image)
   const crop = look.crop
   return new ImageRun({
-    type: info.format === 'jpeg' ? 'jpg' : 'png',
-    data: image.bytes,
+    ...imageMedia(image, info),
     transformation: { width: pixels(width), height: pixels(height) },
     ...(alt ? { altText: { name: alt, description: alt, title: alt } } : {}),
     // The docx library takes the crop in percent of each side and writes `a:srcRect` in thousandths of one.

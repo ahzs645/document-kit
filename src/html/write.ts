@@ -667,6 +667,8 @@ function inlineHtml(text: RichText, ctx: Ctx, base: InlineBase = {}): string {
 }
 
 function dataUrl(image: ImageData): string {
+  // An SVG goes in as an image, not as markup: nothing in it runs, and its ids cannot collide with the page's.
+  if (image.svg) return `data:image/svg+xml;base64,${base64(new TextEncoder().encode(image.svg))}`
   const info = resolveImage(image)
   return `data:image/${info.format === 'jpeg' ? 'jpeg' : 'png'};base64,${base64(image.bytes)}`
 }
