@@ -49,6 +49,7 @@ import { themeXml } from './theme'
 import type { ChartSpec, RangeData } from './chart'
 import { chartXml } from './chart'
 import { legacyPasswordHash } from './password'
+import { preparePivot, type PivotSpec } from './pivot'
 
 // ── the description ─────────────────────────────────────────────────────────
 
@@ -321,6 +322,8 @@ export interface NoteSpec {
 
 /** One sheet. */
 export interface SheetSpec {
+  /** Native Excel PivotTable with computed output, occupying its own sheet. */
+  readonly pivot?: PivotSpec
   readonly name: string
   /** Columns by index (0 = A): a width, or a {@link ColumnSpec}. */
   readonly columns?: ReadonlyArray<ColumnSpec | number | null | undefined>
@@ -1214,7 +1217,13 @@ export function toSheetDoc(spec: WorkbookSpec): SheetDoc {
     dateStyles: new WeakMap(),
   }
   const definedNames: Array<DefinedName> = []
-  const sheets = book.sheets.map((s, i) => compileSheet(s, i, ctx, definedNames))
+  let pivotId = 0
+  const sheets = book.sheets.map((s, i) => {
+    if (!s.pivot) return compileSheet(s, i, ctx, definedNames)
+    const numFmtId = s.pivot.numFmt ? ctx.styles.formatId(s.pivot.numFmt) : 0
+    const { spec: output, parts } = preparePivot(s, book.sheets, ++pivotId, numFmtId)
+    return { ...compileSheet(output, i, ctx, definedNames), pivotParts: parts }
+  })
   if (ctx.pendingCharts.length > 0) {
     const read = rangeReader(sheets, ctx)
     for (const c of ctx.pendingCharts) ctx.chartParts.set(c.path, chartXml(c.spec, { sheetName: c.sheetName, read }))

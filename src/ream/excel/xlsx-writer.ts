@@ -155,6 +155,10 @@ export function writeXlsx(sheet: SheetDoc, options: XlsxWriteOptions = {}): Writ
   const tableParts: Array<OpcPart> = [];
   const drawingParts: Array<OpcPart> = []; // drawingN.xml + chartN.xml (WT1)
   const mediaParts: Array<OpcPart> = [];
+  // document-kit: §18.10 authoring. Each pivot has its own cache, with the cache definition
+  // reachable from both xl/workbook.xml and the PivotTable part.
+  const pivotParts: Array<OpcPart> = [];
+  const pivotRels: Array<OpcPartRelationships> = [];
   const worksheetRels: Array<OpcPartRelationships> = [];
   const drawingRels: Array<OpcPartRelationships> = [];
   const sheetEntries: Array<SheetEntry> = [];
@@ -173,6 +177,31 @@ export function writeXlsx(sheet: SheetDoc, options: XlsxWriteOptions = {}): Writ
     const wsPath = `xl/worksheets/sheet${idx}.xml`;
 
     const wsRels: Array<Relationship> = [];
+
+    if (s.pivotParts) {
+      const { id, table, definition, records } = s.pivotParts;
+      const tableName = `pivotTables/pivotTable${id}.xml`;
+      const cacheName = `pivotCache/pivotCacheDefinition${id}.xml`;
+      const recordsName = `pivotCacheRecords${id}.xml`;
+      const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+      pivotParts.push(
+        { path: `xl/${tableName}`, data: table, contentType: type + 'pivotTable+xml' },
+        { path: `xl/${cacheName}`, data: definition, contentType: type + 'pivotCacheDefinition+xml' },
+        { path: `xl/pivotCache/${recordsName}`, data: records, contentType: type + 'pivotCacheRecords+xml' },
+      );
+      wsRels.push(rel('rIdPivot', `${RELS}/pivotTable`, `../${tableName}`));
+      workbookRels.push(rel(`rIdCache${id}`, `${RELS}/pivotCacheDefinition`, cacheName));
+      pivotRels.push(
+        {
+          sourcePart: `xl/${tableName}`,
+          relationships: [rel('rId1', `${RELS}/pivotCacheDefinition`, `../${cacheName}`)],
+        },
+        {
+          sourcePart: `xl/${cacheName}`,
+          relationships: [rel('rId1', `${RELS}/pivotCacheRecords`, recordsName)],
+        },
+      );
+    }
 
     // §18.5 table parts (E-SHEET SD3b): one tableN.xml per table + a worksheet
     // relationship; the worksheet's <tableParts> references them by rId.
@@ -306,6 +335,7 @@ export function writeXlsx(sheet: SheetDoc, options: XlsxWriteOptions = {}): Writ
       },
       ...worksheetParts,
       ...tableParts,
+      ...pivotParts,
       ...commentParts,
       ...drawingParts,
       ...mediaParts,
@@ -325,6 +355,7 @@ export function writeXlsx(sheet: SheetDoc, options: XlsxWriteOptions = {}): Writ
     partRelationships: [
       { sourcePart: 'xl/workbook.xml', relationships: workbookRels },
       ...worksheetRels,
+      ...pivotRels,
       ...drawingRels,
     ],
     defaultsByExtension: {
@@ -856,6 +887,9 @@ function workbookXml(
     doc.activeTab !== undefined && doc.activeTab > 0
       ? `<bookViews><workbookView activeTab="${doc.activeTab}"/></bookViews>`
       : '';
+  // document-kit: only a newly authored pivot includes the fields and cache needed for refresh.
+  const caches = doc.sheets.map(({ pivotParts }) => pivotParts
+    ? `<pivotCache cacheId="${pivotParts.id}" r:id="rIdCache${pivotParts.id}"/>` : '').join('');
   const calcAttrs =
     (calc.calcId !== undefined ? ` calcId="${calc.calcId}"` : '') +
     (calc.calcMode !== undefined && calc.calcMode !== 'auto' ? ` calcMode="${calc.calcMode}"` : '') +
@@ -869,6 +903,7 @@ function workbookXml(
     `<sheets>${sheetTags}</sheets>` +
     definedNamesXml +
     (calcAttrs ? `<calcPr${calcAttrs}/>` : '') +
+    (caches ? `<pivotCaches>${caches}</pivotCaches>` : '') +
     '</workbook>'
   );
 }

@@ -274,6 +274,13 @@ export interface SheetActiveXControl {
 
 /** One worksheet: the parsed grid plus its resolved, anchor-ordered overlays. */
 export interface Sheet {
+  /** document-kit: a newly authored native PivotTable and its cache. Read pivots carry display metadata only. */
+  readonly pivotParts?: {
+    readonly id: number;
+    readonly table: Uint8Array;
+    readonly definition: Uint8Array;
+    readonly records: Uint8Array;
+  };
   /** The sheet (tab) name. */
   readonly name: string;
   /**

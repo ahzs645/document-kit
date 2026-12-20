@@ -30,10 +30,13 @@ import { writeBlocks } from './blocks'
 import type { WriterContext } from './context'
 import { Footnotes } from './footnotes'
 import { normalizePackage } from './package'
+import type { EmbeddedWorkbook } from './embedWorkbook'
 import { createListRegistry, scalesSizes, stylesFor } from './styles'
 import { twips } from './units'
 
 export interface WriteDocxOptions {
+  /** Append a separate, editable Excel object to the document's last section. */
+  embeddedWorkbook?: EmbeddedWorkbook
   /** Expanders for the document's custom blocks. A custom block of a kind not registered here stops the writer. */
   registry?: CustomRegistry
   /**
@@ -72,6 +75,7 @@ export async function writeDocx(document: Document, options: WriteDocxOptions = 
   const modified = document.metadata?.modified
   const custom = document.metadata?.custom
   return normalizePackage(bytes, {
+    ...(options.embeddedWorkbook ? { embeddedWorkbook: options.embeddedWorkbook } : {}),
     ...(created ? { created } : {}),
     ...(modified ? { modified } : {}),
     ...(custom && Object.keys(custom).length ? { customProperties: custom } : {}),

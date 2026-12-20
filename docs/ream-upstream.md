@@ -343,8 +343,15 @@ Each change is marked in the source with a `document-kit:` comment unless noted.
     centred or right-aligned label is shifted along its own turn. Pinned by `tests/ream/svg-picture.test.ts` and
     `tests/layout/svg-figures.test.ts`.
 
+30. **Writing native PivotTables authored in the workbook builder** (reamkit 1.35.0,
+    `src/ream/core/ir/sheet.ts` and `src/ream/excel/xlsx-writer.ts`). A sheet can carry a newly
+    authored table definition and both cache parts. The writer registers their content types,
+    worksheet and workbook relationships, cache references and internal relationships. The
+    reader still imports the visible grid and display metadata alone. Writing that imported
+    tree still reports the loss of the interactive pivot. See `tests/xlsx/pivot.test.ts`.
+
 Nothing else differs. `diff -r` against the upstream tree, after running the rewrite script
-over a fresh copy, shows only the twenty-nine changes above.
+over a fresh copy, shows only the thirty changes above.
 
 ## Bringing in a newer upstream
 
@@ -354,11 +361,11 @@ over a fresh copy, shows only the twenty-nine changes above.
    included; skip `corpus/`, `stand/`, `docs/`, `scripts/`). Delete files upstream deleted.
 3. Run `node scripts/rewrite-ream-aliases.mjs`, then `node scripts/rewrite-ream-aliases.mjs
    --check` (exits 1 if an alias import or root-relative fixture path is left).
-4. Re-apply changes 1, 2 and 4 to 28 above unless upstream has made them itself (check
+4. Re-apply changes 1, 2 and 4 to 30 above unless upstream has made them itself (check
    `FIXED_MTIME`, a `w:r` split for complex fields, every fallback to the global `fetch` in
    `core/fonts`, `core/converter` and `excel`, `familyNamesInFlow`, `w:vAlign`, PAGEREF and
    body fields, §17.4.66 border conflicts, `w:keepNext` in table rows, and the two foot-frame
-   checks of changes 10 and 11, the no-break hyphen of change 12, percentage widths with their sign of change 13, the stand-in grid of change 14, border widths of change 15, the `compact` option of change 16, synthetic faces for embedded families of change 18, CFF faces in the PDF of change 19, band pictures behind the page of change 20, framed pictures of change 21, extension and legacy kerning of change 22, `kernAsAsked` of change 23, `w:w` read of change 24, the text state after a picture of change 25, the xlsx reader and writer additions of change 26, paragraph side rules of change 27, notes and calculated columns of change 28, the SVG pictures of change 29). Search for
+   checks of changes 10 and 11, the no-break hyphen of change 12, percentage widths with their sign of change 13, the stand-in grid of change 14, border widths of change 15, the `compact` option of change 16, synthetic faces for embedded families of change 18, CFF faces in the PDF of change 19, band pictures behind the page of change 20, framed pictures of change 21, extension and legacy kerning of change 22, `kernAsAsked` of change 23, `w:w` read of change 24, the text state after a picture of change 25, the xlsx reader and writer additions of change 26, paragraph side rules of change 27, notes and calculated columns of change 28, the SVG pictures of change 29, native authored pivots of change 30). Search for
    `document-kit:` in the old tree to find each place. Search for new uses of
    `fetch`, `XMLHttpRequest` and `node:` in `src/ream` and treat any as change 4.
 5. Check `src/layout` still compiles against the internals it imports (`core/converter/project`,

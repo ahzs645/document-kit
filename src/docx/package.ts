@@ -10,12 +10,15 @@
  *   re-obfuscated with it;
  * - the custom properties (`docProps/custom.xml`), when given, are written with their types.
  *
- * Runs on the package's bytes with fflate and string replacement only, so it works in a browser.
+ * Runs on the package's bytes with fflate and XML helpers, so it works in a browser.
  */
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CustomPropertyValue } from '../model/types'
+import { embedWorkbook, type EmbeddedWorkbook } from './embedWorkbook'
 
 export interface NormalizeOptions {
+  /** Attach a .xlsx to a newly authored document. */
+  embeddedWorkbook?: EmbeddedWorkbook
   /** ISO 8601 creation time for `docProps/core.xml`; left as the library wrote it when absent. */
   created?: string
   /** ISO 8601 modified time; `created` when absent. */
@@ -151,6 +154,8 @@ export function normalizePackage(bytes: Uint8Array, options: NormalizeOptions = 
       )
     }
   }
+
+  if (options.embeddedWorkbook) embedWorkbook(options.embeddedWorkbook, text, files, names)
 
   // [Content_Types].xml first, as Word writes it; the rest in the library's order.
   const order = ['[Content_Types].xml', ...names.filter((name) => name !== '[Content_Types].xml')]

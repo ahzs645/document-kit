@@ -52,6 +52,7 @@ export {
 } from './style'
 export { themeBodyFont, themeRoles, themeXml, type StyleRoles, type ThemeColors, type WorkbookTheme } from './theme'
 export type { ChartAxisSpec, ChartSeriesSpec, ChartSpec, LineDash, MarkerSpec } from './chart'
+export type { PivotSpec } from './pivot'
 export { legacyPasswordHash, sha512Password } from './password'
 export { cellAddress, columnLetters, parseCell, parseRange } from './address'
 
