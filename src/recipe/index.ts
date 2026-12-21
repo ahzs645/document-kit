@@ -62,6 +62,7 @@ export {
   type CodeComponent,
   type CodeComponents,
 } from './code'
+export { renderRecipeWithCharts } from './charts'
 export { sharedComponents, sharedLibrary } from './shared'
 export { BUILT_IN_FILTERS } from './tags'
 export { type FormatOptions, type RecipeFilter } from './values'

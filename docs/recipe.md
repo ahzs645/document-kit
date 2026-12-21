@@ -565,3 +565,7 @@ In Word, insert a new note with **References → Insert Footnote** and reuse it 
 ### Internal navigation
 
 A heading or paragraph may declare a Word destination, for example `"bookmark": "{{ area.id }}"`. Refer to that destination with a text run such as `{"type":"text","text":"{{ area.title }}","link":"#{{ area.id }}"}`. Use a stable bookmark name of up to 40 ASCII letters, digits and underscores, starting with a letter. Names must be unique ignoring case. The prefix `dkNote_` is reserved for native footnotes.
+
+## Chart images
+
+The [GraphKit recipe example](diagrams.md#graphkit-charts-in-reports) shows how to bind data or embed a chart specification in a figure, include a cached PNG for offline use and pass the completed document to the usual writers.

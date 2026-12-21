@@ -8,6 +8,8 @@ export interface DiagramSource {
 export type DiagramArtwork = { svg: string } | ImageData
 export interface DiagramAdapter {
   id: string
+  /** Keep trusted, self-contained artwork alongside the Word raster. */
+  preserveSvg?: boolean
   render: (source: unknown) => DiagramArtwork | Promise<DiagramArtwork>
 }
 export type Rasterize = (svg: string, width: number) => Uint8Array | Promise<Uint8Array>
@@ -28,7 +30,9 @@ export function createDiagramRegistry(adapters: readonly DiagramAdapter[], raste
   async function image(spec: DiagramSource, pixelWidth = 2400): Promise<ImageData> {
     const art = await render(spec)
     if ('svg' in art && !rasterize) throw new Error('SVG diagram output needs a rasterizer for Word.')
-    const result = 'svg' in art ? { bytes: await rasterize!(art.svg, pixelWidth) } : art
+    const result = 'svg' in art
+      ? { bytes: await rasterize!(art.svg, pixelWidth), ...(byId.get(spec.renderer)?.preserveSvg ? { svg: art.svg } : {}) }
+      : art
     if (!imageInfo(result.bytes))
       throw new Error('Diagram renderer returned an unsupported image: ' + spec.renderer)
     return result
@@ -58,3 +62,19 @@ export function mermaidAdapter(
     },
   }
 }
+
+/** Supply renderChartSvg from @ahzs645/graph-kit/report, or a host renderer that
+ * additionally understands the application's own chart kinds. No global state. */
+export function graphKitAdapter(renderChartSvg: (source: unknown) => string): DiagramAdapter {
+  return {
+    id: 'graph-kit',
+    preserveSvg: true,
+    render(source) {
+      const svg = renderChartSvg(source)
+      if (!svg?.trim()) throw new Error('GraphKit returned no artwork.')
+      return { svg }
+    },
+  }
+}
+
+export type DiagramRegistry = ReturnType<typeof createDiagramRegistry>

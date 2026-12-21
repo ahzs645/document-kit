@@ -18,6 +18,7 @@ import {
   type CustomRegistry,
   type Document,
   type Inline,
+  type ImageData,
   type Section,
   type ToCompleteItem,
 } from '../model'
@@ -61,6 +62,8 @@ export type RenderLimits = typeof RENDER_LIMITS
 export interface RenderOptions extends FormatOptions {
   /** Expands custom blocks for the to-complete list; given, every custom kind the recipe uses must be in it. */
   registry?: CustomRegistry
+  /** Synchronous image resolver for a chart without a cached picture. For SVG use renderRecipeWithCharts. */
+  chartImage?: (spec: unknown, pixelWidth: number, path: string) => ImageData
   /** The application's filters by name. */
   filters?: Readonly<Record<string, RecipeFilter>>
   /** Code components; every one the compiled recipe lists must be here. */
@@ -162,6 +165,7 @@ interface State {
   data: Record<string, unknown>
   options: Record<string, unknown>
   sources: SourceMap
+  chartImage: RenderOptions['chartImage']
   filters: Readonly<Record<string, RecipeFilter>>
   code: CodeComponents | undefined
   format: Formatting
@@ -651,6 +655,9 @@ function evalValue(state: State, value: unknown, pos: Pos, scope: Scope, out: Ou
       }
       case 'image': {
         const raw = rawFromString(state, value, scope, out)
+        // A shared figure component receives its already-bound image through a single tag.
+        if (isRecord(raw) && hasOwn(raw, 'chart'))
+          return chartPicture(state, raw.chart, raw.pixelWidth ?? 2400, raw.cachedImage, out)
         return picture(raw === OMIT ? null : raw, value, out)
       }
       case 'file': {
@@ -688,7 +695,15 @@ function evalValue(state: State, value: unknown, pos: Pos, scope: Scope, out: Ou
       }
       return result
     }
-    case 'image':
+    case 'image': {
+      if (!hasOwn(record, 'chart')) return record
+      const cached = evalValue(state, record.cachedImage, 'image', scope, [...out, 'cachedImage'])
+      if (cached && cached !== OMIT) return picture(cached, 'cachedImage', out)
+      const spec = evalValue(state, record.chart, 'any', scope, [...out, 'chart'])
+      if (spec === OMIT || spec == null) return null
+      const width = evalValue(state, record.pixelWidth ?? 2400, 'scalar', scope, [...out, 'pixelWidth'])
+      return chartPicture(state, spec, width, undefined, out)
+    }
     case 'file':
       return record
     case 'block':
@@ -723,6 +738,16 @@ function slotValue(value: unknown, key: string, out: Out): string | number | nul
   if (value === null || value === undefined || value === '') return null
   if (typeof value === 'string' || typeof value === 'number') return value
   return valueText(value, `the slot "${key}"`, where(out))
+}
+
+function chartPicture(state: State, spec: unknown, width: unknown, cached: unknown, out: Out): unknown {
+  if (cached != null) return picture(cached, 'cachedImage', out)
+  if (spec == null) return null
+  if (typeof width !== 'number' || !Number.isInteger(width) || width < 1 || width > 8192)
+    throw new RecipeError('bad-value', 'chart pixelWidth must be an integer from 1 to 8192', where(out))
+  if (state.check) return null
+  if (!state.chartImage) throw new RecipeError('bad-value', 'a chart needs renderRecipeWithCharts or chartImage', where(out))
+  return picture(state.chartImage(spec, width, where(out)), 'chart', out)
 }
 
 function picture(value: unknown, text: string, out: Out): unknown {
@@ -977,6 +1002,7 @@ function newState(compiled: CompiledRecipe, data: unknown, options: RenderOption
     options: { ...compiled.options, ...options.options },
     sources: sourceMap(options.sources),
     filters: options.filters ?? {},
+    chartImage: options.chartImage,
     code: options.code,
     format: formatting(options),
     limits: { ...RENDER_LIMITS, ...options.limits },
