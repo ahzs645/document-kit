@@ -1,7 +1,7 @@
 /** Points to the units a Word file counts in. */
 import { BorderStyle, LineRuleType, type IBorderOptions } from 'docx'
 import { kerningFrom } from '../model/kerning'
-import { isFixedLineHeight, readLineHeight } from '../model/lineHeight'
+import { readLineHeight } from '../model/lineHeight'
 import type { Border, Kerning, LineHeight } from '../model/types'
 
 /** Twentieths of a point: page sizes, margins, indents, spacing, table widths. */
@@ -39,22 +39,17 @@ export const lineMultiple = (multiple: number): number => Math.round(multiple * 
 
 /**
  * A line height as Word's `w:spacing` `w:line` and `w:lineRule`: a multiple in 240ths, an exact or least height in
- * twips (`exact`, `atLeast`). A multiple is written without a rule, as the kit always has, unless it stands over a
- * height in points it would otherwise be read as (`inherited`, the line height of the style beneath): Word reads a
- * `w:line` without a rule as a multiple, but the layout and LibreOffice take the rule from the style, so there it is
- * written `auto`.
+ * twips. Emit the multiple explicitly so Office and LibreOffice agree even after style changes.
  */
 export function lineSpacing(
   value: LineHeight | undefined,
-  inherited?: LineHeight,
+  _inherited?: LineHeight,
 ): { line?: number; lineRule?: (typeof LineRuleType)[keyof typeof LineRuleType] } {
   if (value === undefined) return {}
   const read = readLineHeight(value)
   if (read.rule === 'exact') return { line: twips(read.value), lineRule: LineRuleType.EXACT }
   if (read.rule === 'atLeast') return { line: twips(read.value), lineRule: LineRuleType.AT_LEAST }
-  return isFixedLineHeight(inherited)
-    ? { line: lineMultiple(read.value), lineRule: LineRuleType.AUTO }
-    : { line: lineMultiple(read.value) }
+  return { line: lineMultiple(read.value), lineRule: LineRuleType.AUTO }
 }
 
 /**

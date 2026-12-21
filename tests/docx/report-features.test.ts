@@ -149,7 +149,7 @@ describe('a table\'s own density', () => {
   it('writes autofit and a line height when the table asks, fixed and the style\'s line otherwise', async () => {
     const own = await xmlOf([table([row(['a'])], { autoFit: true, line: 0.85 })])
     expect(own).toContain('<w:tblLayout w:type="autofit"/>')
-    expect(own).toMatch(/<w:pStyle w:val="KitTable"\/><w:spacing w:line="204"\/>/)
+    expect(own).toMatch(/<w:pStyle w:val="KitTable"\/><w:spacing w:line="204" w:lineRule="auto"\/>/)
     const plain = await xmlOf([table([row(['a'])])])
     expect(plain).toContain('<w:tblLayout w:type="fixed"/>')
     expect(plain).not.toMatch(/<w:pStyle w:val="KitTable"\/><w:spacing/)
