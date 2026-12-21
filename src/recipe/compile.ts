@@ -450,6 +450,8 @@ function walkValue(value: unknown, pos: Pos, ctx: Ctx, sym: Sym, loc: Loc, out: 
       return result
     }
     case 'image':
+      if (hasOwn(value, 'chart'))
+        return walkKeys(value, { chart: 'any', pixelWidth: 'scalar', cachedImage: 'image' }, 'a chart image', ctx, sym, loc, out)
       if (ctx.fromCode) return value as unknown as Json
       return fail('bad-node', 'a picture comes from the data ("{{ path }}"); JSON cannot hold its bytes', loc)
     case 'file':

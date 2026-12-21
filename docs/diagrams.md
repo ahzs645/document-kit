@@ -40,3 +40,33 @@ Each adapter returns `{svg}` or Document Kit image data such as `{bytes: pngByte
 | footprint | Normalized x/y points, marker radii and direction labels |
 
 Use `diagramTypes` to enumerate the built-in templates. A new engine implements the same adapter interface. D3's [example gallery](https://observablehq.com/@d3/gallery) provides additional layout ideas.
+
+## GraphKit charts in reports
+
+Use the browser-independent entry point of [GraphKit](https://github.com/ahzs645/graph-kit). Register it once per consumer. Keep the rendering function and rasterizer in application code. Only the serializable chart specification travels with the recipe or its data.
+
+```ts
+import { renderChartSvg } from '@ahzs645/graph-kit/report'
+import { createDiagramRegistry, graphKitAdapter } from 'document-kit/diagrams'
+import { compileRecipe, renderRecipeWithCharts, sharedLibrary } from 'document-kit/recipe'
+
+const diagrams = createDiagramRegistry([graphKitAdapter(renderChartSvg)], svgToPng)
+const compiled = compileRecipe({
+  kind: 'recipe', id: 'readings', name: 'Readings',
+  sections: [{ parts: [{ use: 'figure', with: {
+    image: { chart: '{{ plot }}', pixelWidth: 1800 }, caption: 'Response over time',
+  } }] }],
+}, sharedLibrary())
+const plot = {
+  kind: 'xy', version: 1,
+  options: { view: 'line', width: 900, height: 480, legend: 'bottom', xLabel: 'Time (s)', yLabel: 'Response' },
+  series: [{ name: 'Run A', points: [[0, 2], [1, 7], [2, 4]] }],
+}
+const { document } = await renderRecipeWithCharts(compiled, { plot }, diagrams)
+```
+
+The host's `svgToPng(svg, pixelWidth)` returns PNG bytes or a promise of them. The default width is 2400 pixels. Recipes accept integer widths from 1 to 8192. The registry also accepts `{ renderer: 'graph-kit', source: plot }` directly. The adapter preserves self-contained SVG and a raster fallback together. Only register trusted render functions that escape user text.
+
+In a component, use `"image": { "chart": "{{ plot }}" }` anywhere an image goes, including an inline image. The chart can also be literal JSON containing nested tags. Each active loop iteration is evaluated independently. A missing specification follows ordinary missing-image rules. A failed render raises a recipe error with the image's path.
+
+To reuse an already drawn image, supply `"cachedImage": "{{ png }}"` beside `chart`. The image wins and must be invalidated whenever the spec changes. This also works with synchronous `renderRecipe` in a worker without a canvas. A synchronous host can instead supply the `chartImage` option. Recipes without charts continue to use the existing API.
