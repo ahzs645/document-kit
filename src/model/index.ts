@@ -78,3 +78,4 @@ export {
   type FontSlot,
   type NamedFont,
 } from './fonts'
+export { reportSections, fitReportTable, fitReportTables, type PageMaster, type ReportPart, type ReportTableOptions } from './report'

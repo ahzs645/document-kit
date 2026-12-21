@@ -158,7 +158,7 @@ describe('paragraphs, headings and lists', () => {
     expect(xml).toContain('<w:jc w:val="both"/>')
     expect(xml).toContain('<w:keepNext/>')
     expect(xml).toContain('<w:pageBreakBefore/>')
-    expect(xml).toMatch(/<w:spacing w:after="60" w:before="120" w:line="360"\/>/)
+    expect(xml).toMatch(/<w:spacing w:after="60" w:before="120" w:line="360" w:lineRule="auto"\/>/)
     expect(xml).toMatch(/<w:ind w:left="720" w:hanging="360"\/>/)
   })
 

@@ -81,3 +81,19 @@ Use the [diagram registry and template gallery](docs/diagrams.md) to render D3, 
 Use a `table` block with a first row marked `role: 'header'` for a decision table. Give every row the same number of cells. Markdown and PowerPoint accept rectangular text grids and reject merged or nested cells. PowerPoint keeps the table editable.
 
 Add a plain-text `disclosure` question to a paragraph to let readers expand the answer in HTML. The paragraph content is the answer. Word, the PDF generated from Word, Markdown and slides show the question and answer together. Use absolute HTTPS links for downloaded guides. Root-relative links resolve against the site serving the guide.
+
+### Report composition
+
+Use `reportSections(masters, parts)` to instantiate named page masters.
+A master is a section without its body. Each part supplies `{ master, body }`.
+Omitted headers and footers become empty, so running matter stops on covers
+and dividers. Each section can specify its own paper, orientation and margins.
+
+`fitReportTables(document, options)` returns a new document with column fitting
+and pagination hints for top-level text tables. The default keeps tables estimated
+at up to 60% of printable height together. Longer tables repeat headers and group
+the first and last two body rows. Set `keepFraction`, `edgeRows`, or a
+`measure(text, size, header)` function returning advance width in points.
+Explicit row flags win. Merged, nested and auto-fit tables keep their own layout.
+Use `fitReportTable(table, box, options)` on a single table. The writer emits
+explicit automatic line rules for proportional spacing across Word and LibreOffice.

@@ -13,7 +13,7 @@ const paragraphSpacings = (xml: string): string[] =>
   [...xml.matchAll(/<w:p>([\s\S]*?)<\/w:p>|<w:p [^>]*>([\s\S]*?)<\/w:p>/g)].map((m) => /<w:pPr>[\s\S]*?(<w:spacing [^>]*\/>)/.exec(m[1] ?? m[2] ?? '')?.[1] ?? '')
 
 describe('line heights in points', () => {
-  it('writes a paragraph\'s exact and least heights in twips with their rule, and a multiple as before', async () => {
+  it('writes a paragraph\'s exact and least heights in twips with their rule, and a multiple with an explicit rule', async () => {
     const { document: xml } = await write([
       paragraph('Exact.', { spacing: { line: { exact: 14 } } }),
       paragraph('At least.', { spacing: { line: { atLeast: 13.5 } } }),
@@ -24,9 +24,8 @@ describe('line heights in points', () => {
     expect(spacings[0]).toMatch(/w:lineRule="exact"/)
     expect(spacings[1]).toMatch(/w:line="270"/)
     expect(spacings[1]).toMatch(/w:lineRule="atLeast"/)
-    // A multiple over the default body (itself a multiple) keeps the kit's old bytes: no rule.
     expect(spacings[2]).toMatch(/w:line="360"/)
-    expect(spacings[2]).not.toMatch(/lineRule/)
+    expect(spacings[2]).toMatch(/w:lineRule="auto"/)
   })
 
   it('writes the theme\'s text roles with their rule: the body in the document defaults, the others as styles', async () => {
