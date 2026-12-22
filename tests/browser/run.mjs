@@ -4,7 +4,7 @@
 //   npm run build && npm run test:browser
 //
 // Each case in tests/browser/cases/*.mjs is bundled on its own with Vite from
-// the built `dist/` (the specifiers `document-kit`, `document-kit/docx`, `document-kit/html`,
+// the built `dist/` (the specifiers `document-kit`, `document-kit/docx`, `document-kit/pptx`, `document-kit/html`,
 // `document-kit/layout`, `document-kit/template`, `document-kit/recipe`, `document-kit/ream` and `document-kit/xlsx` resolve
 // to dist/), served with `fonts/` from 127.0.0.1 on a free port, and run in a
 // fresh page. Every request that is not to that server is aborted, recorded,

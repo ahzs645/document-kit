@@ -12,6 +12,7 @@ export default defineConfig({
       entry: {
         index: 'src/index.ts',
         docx: 'src/docx/index.ts',
+        pptx: 'src/pptx/index.ts',
         html: 'src/html/index.ts',
         guides: 'src/guides/index.ts',
         markdown: 'src/guides/markdown.ts',
