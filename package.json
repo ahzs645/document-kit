@@ -18,6 +18,10 @@
       "types": "./dist/types/docx/index.d.ts",
       "import": "./dist/docx.js"
     },
+    "./pptx": {
+      "types": "./dist/types/pptx/index.d.ts",
+      "import": "./dist/pptx.js"
+    },
     "./html": {
       "types": "./dist/types/html/index.d.ts",
       "import": "./dist/html.js"
@@ -73,6 +77,7 @@
     "README.md",
     "examples/diagrams",
     "docs/diagrams.md",
+    "docs/pptx.md",
     "docs/xlsx.md"
   ],
   "scripts": {

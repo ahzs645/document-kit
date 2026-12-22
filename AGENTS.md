@@ -23,6 +23,7 @@ and nothing that belongs to one of them.
 |---|---|---|
 | `src/model` | The block model: a document as data before layout | `document-kit` |
 | `src/docx` | Writes the block model as a Word file (the `docx` library) | `document-kit/docx` |
+| `src/pptx` | Writes pages drawn as SVG as editable PowerPoint slides | `document-kit/pptx` |
 | `src/html` | Writes the block model as one print-styled HTML page, from the same theme and styles | `document-kit/html` |
 | `src/layout` | Word file to PDF (with files attached), page pictures (SVG) and HTML, with fonts passed in; reading a PDF's attachments | `document-kit/layout`, `document-kit/pdf-attachments` |
 | `src/template` | Fills a Word template's tags from data | `document-kit/template` |
