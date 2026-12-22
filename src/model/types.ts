@@ -956,7 +956,13 @@ export interface Theme {
   /** How a placeholder (`[name]` for a value nobody gave, see {@link BlankRun}) is marked; a yellow highlight by default. */
   placeholderMark: TextStyle
   /** Default page set-up for sections that do not give one. */
-  page: { paper: PaperName | PaperSize; orientation: 'portrait' | 'landscape'; margins: Margins }
+  page: {
+    paper: PaperName | PaperSize
+    orientation: 'portrait' | 'landscape'
+    margins: Margins
+    /** The colour every page is painted, a hex colour (Word's page colour); white paper when absent. */
+    background?: string
+  }
 }
 
 /** A theme as given: any part may be left out and is taken from the default. */

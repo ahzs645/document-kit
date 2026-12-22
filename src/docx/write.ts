@@ -32,7 +32,7 @@ import { Footnotes } from './footnotes'
 import { normalizePackage } from './package'
 import type { EmbeddedWorkbook } from './embedWorkbook'
 import { createListRegistry, scalesSizes, stylesFor } from './styles'
-import { twips } from './units'
+import { hex, twips } from './units'
 
 export interface WriteDocxOptions {
   /** Append a separate, editable Excel object to the document's last section. */
@@ -119,6 +119,7 @@ function buildDocx(source: Document, options: WriteDocxOptions): DocxDocument {
   return new DocxDocument({
     sections,
     styles: stylesFor(theme, styles),
+    ...(theme.page.background ? { background: { color: hex(theme.page.background) } } : {}),
     ...(options.embedFonts?.length ? embeddedFonts(options.embedFonts) : {}),
     numbering: lists.numbering(),
     ...(footnotes.size && { footnotes: footnotes.definitions, features: { updateFields: true } }),

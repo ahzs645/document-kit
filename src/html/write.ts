@@ -322,6 +322,7 @@ function renderHtml(source: Document, options: WriteHtmlOptions, fragments = fal
       '@media print{.dk-disclosure::details-content{content-visibility:visible;display:block}.dk-disclosure>summary{display:block}}',
     `body{--dk-desk:${options.desk ? color(options.desk) : '#e5e7eb'}}`,
     `.dk-sheet{font-family:${fontStack(body.font)};font-size:${pt(body.size)};color:${color(body.color)};line-height:${lineHeightCss(body.line ?? 1.15)}}`,
+    theme.page.background ? `.dk-sheet{background:${color(theme.page.background)}}` : '',
     `.dk-sheet a{color:${color(theme.link.color)};text-decoration:${theme.link.underline ? 'underline' : 'none'}}`,
     styleCss(styles),
     `.dk-ps-KitTocTitle{${paragraphCss({ ...styles.paragraph.get('Heading1')!.text }).join(';')}}`,

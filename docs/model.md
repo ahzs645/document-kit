@@ -406,8 +406,21 @@ header and footer text (font, size, colour, bold, italic, caps, alignment, spaci
 link colour; the placeholder mark (`placeholderMark`, a text style); the table look (text size, line height `line`,
 header fill and text, group fill, note text, label fill, outer and inner borders, cell padding, least heights of
 header and other rows `headerRowHeight` and `rowHeight`, spacer height, placeholder box); the caption words and separator (`Table 3: Results`, or `Figure 2. View`); the blank rule's
-width; and the default page. `resolveTheme(partial)` merges a partial theme over `DEFAULT_THEME`, heading level by
+width; and the default page, with the colour it is painted (`page.background`). `resolveTheme(partial)` merges a partial theme over `DEFAULT_THEME`, heading level by
 heading level.
+
+### Dark pages
+
+`darkDocument(document, options)` returns the document on dark paper, for every writer: it paints the page
+(`theme.page.background`) and turns every colour the document and its theme name over by lightness, keeping the hue.
+Text that could be read on white (3:1 or better) reads at 5:1 or better. Dress the document in its brand and expand its
+custom blocks first, then turn it.
+
+- `background` and `ink` set the two ends; `0c0e11` and `f1f3f5` by default.
+- `picture` swaps a picture for one drawn for a dark page. Pictures are otherwise unchanged, so dark ink on a clear
+  background cannot be read. A workbook printed as a `spreadsheet` block keeps its own colours too.
+- Text on a highlight stays dark, since Word's highlights keep their bright colours.
+- Word shows a page colour on screen and prints it only if its own option says so. A PDF prints as it looks.
 
 ## Captions
 
