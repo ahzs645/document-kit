@@ -44,6 +44,9 @@ describe('a dark page', () => {
     const turn = darkColor()
     for (const hex of ['1a1a1a', '666666', '8a8a8a', 'b91c1c', '1d4ed8', '92400e', '166534', '7c3aed'])
       expect(contrast(turn(hex, 'text'), '0c0e11'), hex).toBeGreaterThanOrEqual(4.99)
+    // Body ink is as strong as it was on white, not a dull grey.
+    for (const hex of ['1a1a1a', '333333', '166534'])
+      expect(contrast(turn(hex, 'text'), '0c0e11'), hex).toBeGreaterThanOrEqual(contrast(hex, 'ffffff') * 0.98)
   })
 
   it('keeps a pale band close to the page, and white text on a deep fill readable', () => {

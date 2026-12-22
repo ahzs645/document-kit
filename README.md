@@ -6,7 +6,7 @@ Everything runs in the browser: no server, no Node at run time, no network.
 
 | Entry | What it does | Guide |
 |---|---|---|
-| `document-kit` | The block model: a document as data, with provenance, blanks and placeholders to complete, captions, tick boxes, blocks pinned to the foot of the page, text rules and custom blocks | `docs/model.md` |
+| `document-kit` | The block model: a document as data, with provenance, blanks and placeholders to complete, captions, tick boxes, blocks pinned to the foot of the page, text rules, custom blocks, and `darkDocument` for the same document on dark pages | `docs/model.md` |
 | `document-kit/docx` | `writeDocx(document, { embedFonts? })` writes the model as a Word file: named styles, tracking, frames and pictures placed on the page, custom properties, fonts embedded by their licence flags | `docs/model.md` |
 | `document-kit/html` | `writeHtml` writes a self-contained, print-styled page. `writeHtmlFragments` hands the sheet bodies and shared styles to an application shell. | `docs/html.md` |
 | `document-kit/guides` | `writeMarkdown` and `writeSlides` turn headings, paragraphs, lists, rectangular text tables and figures into portable Markdown and editable widescreen slides. Checklist items can start with a `checkbox` run. | `src/guides/` |

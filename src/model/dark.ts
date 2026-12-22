@@ -73,12 +73,20 @@ function shown(L: number, a: number, b: number): Rgb {
 const hexOf = (rgb: Rgb) =>
   rgb.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')
 
-/** How a hex colour on white paper is written on the dark page; text that could be read on white can be read on it. */
+/**
+ * How a hex colour on white paper is written on the dark page. Text keeps the contrast it had on white, as far as the
+ * ink goes and never under 5:1 where it could be read: a flip of lightness alone leaves near-black ink a dull grey.
+ */
 export function darkColor(options: DarkOptions = {}): (hex: string, use?: 'text' | 'fill') => string {
   const paper = parse(options.background ?? '0c0e11')
   const ink = parse(options.ink ?? 'f1f3f5')
   if (!paper || !ink) throw new Error('document-kit: a dark page takes hex colours for its background and ink')
   const [from, to] = [toLab(ink)[0], toLab(paper)[0]]
+  /** What text must reach on the dark page; nothing for text too faint to read on white, which stays faint. */
+  const wanted = (given: Rgb) => {
+    const had = contrast(given, WHITE)
+    return had < 3 ? 0 : Math.min(contrast(ink, paper), Math.max(5, had))
+  }
   return (hex, use = 'fill') => {
     const given = parse(hex)
     if (!given) return hex
@@ -90,12 +98,12 @@ export function darkColor(options: DarkOptions = {}): (hex: string, use?: 'text'
         return shown(i[0] + (p[0] - i[0]) * share, i[1] + (p[1] - i[1]) * share, i[2] + (p[2] - i[2]) * share)
       }
       let share = L
-      while (use === 'text' && contrast(given, WHITE) >= 3 && contrast(at(share), paper) < 5 && share > 0) share -= 0.02
+      while (use === 'text' && contrast(at(share), paper) < wanted(given) && share > 0) share -= 0.02
       return hexOf(at(Math.max(0, share)))
     }
     let lightness = from + (to - from) * L
     let out = shown(lightness, a, b)
-    while (use === 'text' && contrast(given, WHITE) >= 3 && contrast(out, paper) < 5 && lightness < 1) {
+    while (use === 'text' && contrast(out, paper) < wanted(given) && lightness < 1) {
       lightness += 0.02
       out = shown(Math.min(1, lightness), a, b)
     }

@@ -413,7 +413,7 @@ heading level.
 
 `darkDocument(document, options)` returns the document on dark paper, for every writer: it paints the page
 (`theme.page.background`) and turns every colour the document and its theme name over by lightness, keeping the hue.
-Text that could be read on white (3:1 or better) reads at 5:1 or better. Dress the document in its brand and expand its
+Text keeps the contrast it had on white, and never less than 5:1 where it could be read there (3:1 or better). Dress the document in its brand and expand its
 custom blocks first, then turn it.
 
 - `background` and `ink` set the two ends; `0c0e11` and `f1f3f5` by default.
