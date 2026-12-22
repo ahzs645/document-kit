@@ -45,6 +45,11 @@ export function isCjkNoBreakAfter(cp: number): boolean {
   return NO_BREAK_AFTER.has(cp);
 }
 
+// document-kit: the same two classes in ASCII, which CJK text is often written with. They
+// only matter beside a wide character — `splitCjkSegment` never parts two narrow ones.
+const NARROW_CLOSING = new Set<number>([...'),.:;!?]}%'].map((c) => c.codePointAt(0)!));
+const NARROW_OPENING = new Set<number>([...'([{'].map((c) => c.codePointAt(0)!));
+
 /**
  * Split a whitespace-free segment so each wide CJK character becomes its own
  * piece, while non-CJK runs stay grouped. Returns the input as a single-element
@@ -94,5 +99,6 @@ export function cjkBreakBetween(left: number, right: number): boolean {
   if (!isCjkWide(left) && !isCjkWide(right)) return false;
   if (isCjkNoBreakAfter(left)) return false;
   if (isCjkNoBreakBefore(right)) return false;
+  if (NARROW_OPENING.has(left) || NARROW_CLOSING.has(right)) return false;
   return true;
 }

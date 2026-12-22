@@ -7318,6 +7318,10 @@ function tokenizeText(text: string): Array<{ text: string; isSpace: boolean; tab
 // hyphenating when a clean glue break is available.
 const HYPHENATION_PENALTY = 50;
 
+// document-kit: how far two ideographs may open, as a share of the type size, when the
+// breaker weighs a line of them. It only scores breaks; nothing is drawn apart.
+const CJK_STRETCH_RATIO = 0.1;
+
 // Line-wrap a token stream using Knuth-Plass. With a hyphenator supplied,
 // word tokens are split at allowed positions and each split becomes a
 // flagged penalty (KP may "buy" a line break here at a small cost). When
@@ -7427,7 +7431,14 @@ function paragraphItemStream(
     // …and AFTER one, for the same reason.
     if (prevWasImage || (prevBoxEndCp !== null && cjkBreakBetween(prevBoxEndCp, startCp))) {
       entries.push({
-        item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+        item: {
+          type: 'penalty',
+          width: 0,
+          penalty: 0,
+          flagged: false,
+          // document-kit: what gives a line without spaces something to be measured by.
+          ...(prevWasImage ? {} : { stretch: tok.fontSizePt * CJK_STRETCH_RATIO }),
+        },
         token: null,
       });
     }

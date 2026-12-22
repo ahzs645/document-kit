@@ -34,6 +34,12 @@ export interface PenaltyItem {
   readonly penalty: number;
   /** True for hyphenation points — two flagged breaks in a row are penalized. */
   readonly flagged: boolean;
+  /**
+   * document-kit: how far a line may open here when it does NOT break here. Two
+   * ideographs have no space between them, so without this a line of them could
+   * not stretch at all and every break in it scored the same: infinitely loose.
+   */
+  readonly stretch?: number;
 }
 
 /** One item in the box/glue/penalty stream {@link breakLines} consumes. */
@@ -157,7 +163,7 @@ export function breakLines(
   for (let i = 0; i < items.length; i++) {
     const it = items[i]!;
     const addW = it.type === 'penalty' ? 0 : it.width;
-    const addSt = it.type === 'glue' ? it.stretch : 0;
+    const addSt = it.type === 'box' ? 0 : (it.stretch ?? 0);
     const addSh = it.type === 'glue' ? it.shrink : 0;
     widthBeforeItem[i + 1] = widthBeforeItem[i]! + addW;
     stretchBeforeItem[i + 1] = stretchBeforeItem[i]! + addSt;

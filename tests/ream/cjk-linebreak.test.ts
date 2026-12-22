@@ -56,6 +56,13 @@ describe('CJK line breaking helpers (UAX #14 subset)', () => {
     expect(cjkBreakBetween(cp('A'), cp('文'))).toBe(true);
   });
 
+  it('keeps narrow brackets and stops with the ideograph beside them', () => {
+    for (const mark of ')].,:;!?%') expect(cjkBreakBetween(cp('文'), cp(mark))).toBe(false);
+    for (const mark of '([') expect(cjkBreakBetween(cp(mark), cp('文'))).toBe(false);
+    expect(cjkBreakBetween(cp('文'), cp('('))).toBe(true);
+    expect(cjkBreakBetween(cp(')'), cp('文'))).toBe(true);
+  });
+
   it('never breaks between two Latin characters', () => {
     expect(cjkBreakBetween(cp('a'), cp('b'))).toBe(false);
   });
@@ -106,5 +113,21 @@ describe('CJK wrapping in a narrow container (regression for the reported issue)
   it('still wraps ordinary English (sanity — whitespace breaking unchanged)', () => {
     const english = 'this is a fairly long english sentence that must wrap in a narrow column';
     expect(lineCount(doc(english, NARROW))).toBeGreaterThan(1);
+  });
+
+  it('fills every line but the last: a line without spaces is still weighed', () => {
+    // Numbers between the ideographs, as a knitting pattern has them.
+    const text = '起96针，环形编织，编织双罗纹6厘米，然后换平针编织至14厘米，开始收针。'.repeat(14);
+    const flow = Ream.parse(doc(text, 9000)).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+    });
+    const said = laid.pages
+      .flatMap((p) => p.commands)
+      .flatMap((c) => (c.type === 'line' ? [c.line.tokens.map((one) => one.text).join('').length] : []));
+    expect(said.length).toBeGreaterThan(4);
+    const full = said.slice(0, -1);
+    expect(Math.min(...full)).toBeGreaterThan(Math.max(...full) * 0.85);
   });
 });
