@@ -1,5 +1,6 @@
 import { fromSymbolFont } from '../ream/core/metafile/symbol-fonts'
 import { poAttr, poChildren, poFirstChild, poIs, poTag, poText, poVal, type PoNode } from '../ream/core/po-helpers'
+import { dateOf } from './dates'
 import { isSameFormat, PLAIN, readFormat, readFormatRevision, type CharacterStyles } from './formatting'
 import { serializeXmlTree } from './package'
 import {
@@ -64,7 +65,7 @@ const REVISION_TAGS: Readonly<Record<string, RevisionKind>> = {
 
 const readRevision = (node: PoNode, move?: string): Revision => {
   const author = poAttr(node, 'author')?.trim()
-  const date = poAttr(node, 'date')
+  const date = dateOf(node)
   return {
     kind: REVISION_TAGS[poTag(node) ?? ''] ?? 'insert',
     id: poAttr(node, 'id') ?? '',
@@ -375,7 +376,7 @@ export const readBody = (blocks: readonly PoNode[], context: ReadContext): ReadB
     const breakProperties = poFirstChild(properties, 'w:rPr')
     const change = poFirstChild(properties, 'w:pPrChange')
     const changeAuthor = poAttr(change, 'author')
-    const changeDate = poAttr(change, 'date')
+    const changeDate = dateOf(change)
     paragraphs.push({
       index: open.index,
       place,

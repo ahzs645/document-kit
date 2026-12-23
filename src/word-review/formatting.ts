@@ -1,4 +1,5 @@
 import { poAttr, poChildren, poFirstChild, poTag, poToggle, type PoNode } from '../ream/core/po-helpers'
+import { dateOf } from './dates'
 import { serializeXmlTree } from './package'
 import type { FormatRevision, ReviewFormat } from './types'
 
@@ -86,7 +87,7 @@ export const readFormatRevision = (properties: PoNode | undefined, styles: Chara
     .map((tag) => PROPERTY_NAMES[tag] ?? 'other formatting')
   if (changed.length === 0) return undefined
   const author = poAttr(change, 'author')
-  const date = poAttr(change, 'date')
+  const date = dateOf(change)
   return {
     id: poAttr(change, 'id') ?? '',
     ...(author === undefined ? {} : { author }),

@@ -24,7 +24,7 @@ for (const paragraph of review.paragraphs) {
 | `pieces[].formatRevision` | A tracked change of look: what it was, and what changed in words |
 | `paragraph.breakRevisions` | The paragraph's own end was added or deleted |
 | `paragraph.marks`, `markEnds` | Bookmarks, at a character |
-| `comments` | Author, initials, date, text, `parentId` for a reply, `resolved`, and the exact range. A comment without a place has no `range` |
+| `comments` | Author, initials, date, text, `parentId` for a reply, `resolved`, and the exact range. A comment without a place has no `range`. A date that is none, as LibreOffice writes for a comment without one, is left out |
 | `notes` | Footnotes and endnotes; the piece of kind `note` says where each stands |
 | `losses` | What is in the file and in none of the above: text boxes, embedded documents, changes in headers, footers and notes, page layout changes |
 | `properties` | Custom document properties |

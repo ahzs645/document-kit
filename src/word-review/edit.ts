@@ -3,6 +3,7 @@
 // counts them. Everything else in the file stays as it was.
 
 import { poAttr, poChildren, poFirstChild, poIs, poIsLocal, poTag, type PoNode } from '../ream/core/po-helpers'
+import { validDate } from './dates'
 import { childList, element, openWordPackage, parseXmlTree, setAttribute, textNode, WordFileError, type XmlTree } from './package'
 import { findAll, readBody, type ReviewLeaf, type TreeStep } from './paragraphs'
 import { readContextOf } from './read'
@@ -16,7 +17,7 @@ export type NewComment = {
   readonly parentKey?: string
   readonly author: string
   readonly initials?: string
-  /** `2026-01-31T09:30:00Z`. Word shows it as written, without moving it between time zones. */
+  /** `2026-01-31T09:30:00Z`. Word shows it as written, without moving it between time zones. Left out when it is no date. */
   readonly date?: string
   /** One paragraph a line. */
   readonly text: string
@@ -179,8 +180,13 @@ export const openWordEditor = (bytes: Uint8Array): WordEditor => {
     return { list, index, steps: spot.steps.slice(0, depth) }
   }
 
+  const dateAttribute = (value: string | undefined): Record<string, string> => {
+    const date = validDate(value)
+    return date === undefined ? {} : { 'w:date': date }
+  }
+
   const revisionElement = (tag: string, stamp: RevisionStamp, children: PoNode[] = []): PoNode =>
-    element(tag, { 'w:id': nextId(), 'w:author': stamp.author, ...(stamp.date === undefined ? {} : { 'w:date': stamp.date }) }, children)
+    element(tag, { 'w:id': nextId(), 'w:author': stamp.author, ...dateAttribute(stamp.date) }, children)
 
   const markBreak = (paragraph: PoNode, tag: 'w:ins' | 'w:del', stamp: RevisionStamp) => {
     const children = childList(paragraph)
@@ -315,6 +321,7 @@ export const openWordEditor = (bytes: Uint8Array): WordEditor => {
       const ordered = comments.flatMap((comment) =>
         rootKey(comment) === undefined ? [comment, ...comments.filter((reply) => reply !== comment && rootKey(reply) === comment.key)] : [],
       )
+      const ends: Array<() => void> = []
       for (const comment of ordered) {
         highestComment += 1
         const id = String(highestComment)
@@ -326,7 +333,7 @@ export const openWordEditor = (bytes: Uint8Array): WordEditor => {
             {
               'w:id': id,
               'w:author': comment.author,
-              ...(comment.date === undefined ? {} : { 'w:date': comment.date }),
+              ...dateAttribute(comment.date),
               'w:initials': comment.initials ?? initialsOf(comment.author),
             },
             lines.map((line, index) =>
@@ -357,12 +364,14 @@ export const openWordEditor = (bytes: Uint8Array): WordEditor => {
         const rangeEnd = element('w:commentRangeEnd', { 'w:id': id })
         const from = paragraphNode(start.paragraph)
         if (start.paragraph === end.paragraph && start.offset === end.offset) {
-          insertAt(outsideRevisions(spotAt(from, start.offset, 'after')), [rangeStart, rangeEnd, reference])
+          ends.push(() => insertAt(outsideRevisions(spotAt(from, start.offset, 'after')), [rangeStart, rangeEnd, reference]))
         } else {
           insertAt(spotAt(from, start.offset, 'before'), [rangeStart])
-          insertAt(outsideRevisions(spotAt(paragraphNode(end.paragraph), end.offset, 'after')), [rangeEnd, reference])
+          ends.push(() => insertAt(outsideRevisions(spotAt(paragraphNode(end.paragraph), end.offset, 'after')), [rangeEnd, reference]))
         }
       }
+      // Each goes right behind the text, so the last one first: a comment ends before its replies, as in Word.
+      for (const addEnd of ends.reverse()) addEnd()
       const add = (path: string, content: XmlTree, contentType: string, relationshipType: string) => {
         file.addPart({ path, from: file.documentPath, contentType, relationshipType, content: '' })
         file.write(path, content)

@@ -49,6 +49,34 @@ describe('openWordEditor', () => {
     expect(partText(saved, '[Content_Types].xml')).toContain('/word/commentsExtended.xml')
   })
 
+  it('ends a comment before its replies, the way Word writes a thread', () => {
+    const editor = openWordEditor(buildWordFile(`<w:p>${run('One two three')}</w:p>`))
+    const range = { start: at(0, 4), end: at(0, 7) }
+    editor.addComments([
+      { key: 'a', author: 'Reviewer One', text: 'Why?', range },
+      { key: 'b', parentKey: 'a', author: 'Student Example', text: 'Because.', range },
+    ])
+    const xml = partText(editor.save(), 'word/document.xml')
+    expect([...xml.matchAll(/<w:comment(RangeStart|RangeEnd|Reference) w:id="(\d)"/g)].map(([, tag, id]) => `${tag} ${id}`)).toEqual([
+      'RangeStart 0',
+      'RangeStart 1',
+      'RangeEnd 0',
+      'Reference 0',
+      'RangeEnd 1',
+      'Reference 1',
+    ])
+  })
+
+  it('writes no date that Word cannot read', () => {
+    const dates = ['0-00-00T00:00:00Z', '2026-02-30T10:00:00Z', 'yesterday', '2026-03-01T10:00Z', '2026-03-01T10:00:00Z']
+    const editor = openWordEditor(buildWordFile(`<w:p>${run('One two three')}</w:p>`))
+    editor.addComments(dates.map((date, index) => ({ key: String(index), author: 'Reviewer One', date, text: date, range: { start: at(0, 0), end: at(0, 3) } })))
+    editor.deleteText(0, 4, 7, { author: 'Reviewer One', date: dates[0]! })
+    const saved = editor.save()
+    expect(partText(saved, 'word/comments.xml').match(/w:date="[^"]*"/g)).toEqual(['w:date="2026-03-01T10:00:00Z"', 'w:date="2026-03-01T10:00:00Z"'])
+    expect(partText(saved, 'word/document.xml')).not.toContain('w:date')
+  })
+
   it('adds to comments that are already there', () => {
     const editor = openWordEditor(
       buildWordFile(`<w:p><w:commentRangeStart w:id="3"/>${run('Text')}<w:commentRangeEnd w:id="3"/><w:r><w:commentReference w:id="3"/></w:r></w:p>`, {

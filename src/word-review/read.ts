@@ -1,6 +1,7 @@
 import { parseCommentsExtended } from '../ream/word/document-parser'
 import { parseCoreProperties } from '../ream/core/opc'
 import { poAttr, poAttrLocal, poChildren, poChildrenWith, poFirstChild, poIs, poIsLocal, poTag, poText, poVal, type PoNode } from '../ream/core/po-helpers'
+import { dateOf } from './dates'
 import { readCharacterStyles } from './formatting'
 import { openWordPackage, type WordPackage } from './package'
 import { findAll, readBody, readPlainText, type CommentRange, type ParagraphStyle, type ReadContext } from './paragraphs'
@@ -96,7 +97,7 @@ const readComments = (file: WordPackage, ranges: ReadonlyMap<string, CommentRang
     const end = range?.end ?? range?.reference ?? range?.start
     const author = poAttr(node, 'author')?.trim()
     const initials = poAttr(node, 'initials')?.trim()
-    const date = poAttr(node, 'date')
+    const date = dateOf(node)
     const isInOrder =
       start !== undefined &&
       end !== undefined &&

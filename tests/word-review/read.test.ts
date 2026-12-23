@@ -80,6 +80,15 @@ describe('readWordReview', () => {
     expect(comments[1]).toMatchObject({ parentId: '0', author: 'Reviewer Two', range: comments[0]!.range })
   })
 
+  it('takes a date that is none as no date', () => {
+    // LibreOffice writes this for a comment made without one.
+    const { comments, paragraphs } = readOne(`<w:p><w:ins w:id="1" w:author="Reviewer One" w:date="0-00-00T00:00:00Z">${run('Text')}</w:ins></w:p>`, {
+      'word/comments.xml': commentsXml(`<w:comment w:id="7" w:author="Reviewer One" w:date="0-00-00T00:00:00Z"><w:p>${run('When?')}</w:p></w:comment>`),
+    })
+    expect(comments[0]).not.toHaveProperty('date')
+    expect(paragraphs[0]!.pieces[0]!.revisions[0]).not.toHaveProperty('date')
+  })
+
   it('keeps a comment whose place is lost', () => {
     const { comments } = readOne(`<w:p>${run('Text')}</w:p>`, {
       'word/comments.xml': commentsXml(`<w:comment w:id="7" w:author="Reviewer One"><w:p>${run('Where?')}</w:p></w:comment>`),
