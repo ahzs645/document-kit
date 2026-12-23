@@ -108,6 +108,20 @@ describe('readSvg', () => {
     expect(second).toMatchObject({ text: '2071–2100', x: 60, y: 95 });
   });
 
+  it('carries a line on through a tspan that only shifts or restyles it', () => {
+    const [label, ...others] = texts(
+      svg('<text transform="translate(50 20) rotate(-90)" font-size="8" text-anchor="middle">B (µg/m<tspan dy="-3" font-size="6">3</tspan><tspan dy="3">)</tspan> <tspan font-style="italic">n</tspan> = 4</text>'),
+    );
+    expect(others).toEqual([]);
+    expect(label).toMatchObject({ text: 'B (µg/m', x: 50, y: 20, alignH: 'center', escapement: 900, sizeLu: 8 });
+    expect(label!.rest!.map((p) => [p.text, p.dropLu, p.sizeLu, p.italic === true])).toEqual([
+      ['3', -3, 6, false],
+      [') ', 0, 8, false],
+      ['n', 0, 8, true],
+      [' = 4', 0, 8, false],
+    ]);
+  });
+
   it('turns rotated text by its escapement', () => {
     const [label] = texts(svg('<text transform="rotate(-90)" x="-50" y="12">°C</text>'));
     expect(label!.escapement).toBe(900);

@@ -395,7 +395,13 @@ function emitImageToken(
     for (const t of meta.texts) {
       const first = t.line.tokens.find((k) => k.kind === 'text');
       if (first?.kind !== 'text') continue;
+      // document-kit: a turned label turns about its own origin, as in `emitSvgLine`.
+      const turned = t.rotationDeg !== undefined && t.rotationDeg !== 0;
+      if (turned) {
+        out.push(`<g transform="rotate(${fmt(-t.rotationDeg!)} ${fmt(left + t.x)} ${fmt(bottom - t.y)})">`);
+      }
       emitTextToken(out, first, left + t.x, bottom - t.y, ctx);
+      if (turned) out.push('</g>');
     }
     return;
   }

@@ -40,6 +40,25 @@ export interface PictureText {
   readonly italic?: boolean;
   /** Tenths of a degree, counter-clockwise — the font's own escapement. */
   readonly escapement?: number;
+  /**
+   * document-kit: text that carries on where this ends, in its own type (an
+   * SVG label's superscript, or one word in italics). The whole line is
+   * aligned about the point; only the layout can measure where each part goes.
+   */
+  readonly rest?: ReadonlyArray<PictureTextPart>;
+}
+
+/** document-kit: a later part of a {@link PictureText} line. */
+export interface PictureTextPart {
+  readonly text: string;
+  /** Extra room before the part, along the line, in logical units. */
+  readonly gapLu: number;
+  /** How far the part's baseline is below the line's, in logical units. */
+  readonly dropLu: number;
+  readonly sizeLu: number;
+  readonly colorHex: string;
+  readonly bold?: boolean;
+  readonly italic?: boolean;
 }
 
 /** A bitmap the metafile blits into a rectangle of its own logical frame. */

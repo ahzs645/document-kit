@@ -4,8 +4,8 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import type { LaidOutPage, ShapeItem } from '../../src/ream/layout/page-doc';
-import { document, figure, image, section } from '../../src/model';
+import type { LaidOutPage, ShapeItem, TextLineItem } from '../../src/ream/layout/page-doc';
+import { document, figure, figureGrid, image, section } from '../../src/model';
 import { writeDocx } from '../../src/docx';
 import { writeHtml } from '../../src/html';
 import { createFontProvider, docxToPdf } from '../../src/layout';
@@ -59,6 +59,30 @@ describe('an SVG figure', () => {
     // The line's stroke colour and some curve-free path painting.
     expect(drawing).toMatch(/0\.18\d* 0\.43\d* 0\.62\d* RG/);
     expect(drawing).toMatch(/ l\b/);
+  });
+
+  const LABELLED = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <text transform="translate(20 100) rotate(-90)" text-anchor="middle" font-size="10">Mass (µg/m<tspan dy="-4" font-size="7">3</tspan><tspan dy="4">)</tspan></text>
+</svg>`;
+  const labelled = image(makePng(400, 400), { svg: LABELLED, width: 200, height: 200 });
+
+  it('sets a superscript after the text it follows, along the turned label', async () => {
+    const page = layOut(await writeDocx(document([section([figure(labelled)])]))).pages[0]!;
+    const parts = page.commands.filter((c): c is TextLineItem => c.type === 'line' && c.rotationDeg === 90);
+    const [first, raised, last] = parts;
+    expect(parts).toHaveLength(3);
+    // Up the page along the label, and the superscript 4 units to its left.
+    expect(first!.baselineY - raised!.baselineY).toBeCloseTo(first!.line.contentWidthPt, 1);
+    expect(raised!.baselineY - last!.baselineY).toBeCloseTo(raised!.line.contentWidthPt, 1);
+    expect(last!.originX - raised!.originX).toBeCloseTo(3, 1);
+    expect(last!.originX).toBeCloseTo(first!.originX, 3);
+  });
+
+  it('keeps a turned label turned in a grid of figures', async () => {
+    const grid = document([section([figureGrid([{ image: labelled }, { image: labelled }], 2)])]);
+    const { bytes } = await docxToPdf(await writeDocx(grid), { fonts: createFontProvider(diskLoader) });
+    // Three parts of a label in each of two pictures, a quarter turn each.
+    expect(pageDrawings(bytes)[0]!.match(/^0 1 -1 0 \S+ \S+ Tm$/gm)).toHaveLength(6);
   });
 
   it('is an SVG image in the HTML', () => {

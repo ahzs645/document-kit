@@ -3599,12 +3599,26 @@ function metafileDrawing(
       continue;
     }
     const line = makeChartLabelLine(prim.text, { font }, sizePt, textHex ?? prim.colorHex);
+    // document-kit: the parts that carry the line on (a superscript, a word in
+    // italics), each set where the one before it ends.
+    const parts = [{ line, along: 0, drop: 0 }];
+    let lineWidthPt = line.contentWidthPt;
+    for (const part of prim.rest ?? []) {
+      const face = options.registry.resolveByStyle(part.bold === true, part.italic === true);
+      const partFont = fontResources.get(face.variant) ?? font;
+      const partHex = recolour(part.colorHex);
+      const next = makeChartLabelLine(
+        part.text,
+        { font: partFont },
+        Math.max(1, part.sizeLu * sy),
+        partHex ?? part.colorHex,
+      );
+      lineWidthPt += part.gapLu * sx;
+      if (partHex !== null) parts.push({ line: next, along: lineWidthPt, drop: part.dropLu * sy });
+      lineWidthPt += next.contentWidthPt;
+    }
     const shift =
-      prim.alignH === 'center'
-        ? -line.contentWidthPt / 2
-        : prim.alignH === 'right'
-          ? -line.contentWidthPt
-          : 0;
+      prim.alignH === 'center' ? -lineWidthPt / 2 : prim.alignH === 'right' ? -lineWidthPt : 0;
     // §2.1.2.4 — the point is the text's TOP unless TA_BASELINE says otherwise,
     // and a baseline sits about four fifths of the em below the top.
     const baselineY = mapY(prim.y) - (prim.alignBaseline ? 0 : sizePt * 0.8);
@@ -3612,15 +3626,18 @@ function metafileDrawing(
     // direction, so the shift turns with it (an SVG axis title, anchored in
     // its middle and turned a quarter, stood beside its point instead).
     const turn = ((prim.escapement ?? 0) / 10) * (Math.PI / 180);
-    texts.push({
-      seq: seq++,
-      line,
-      x: mapX(prim.x) + shift * Math.cos(turn),
-      y: baselineY + shift * Math.sin(turn),
-      // The escapement turns the text about its own origin, in tenths of a
-      // degree counter-clockwise — the same direction a chart's labels turn.
-      ...(prim.escapement ? { rotationDeg: prim.escapement / 10 } : {}),
-    });
+    for (const part of parts) {
+      const along = shift + part.along;
+      texts.push({
+        seq: seq++,
+        line: part.line,
+        x: mapX(prim.x) + along * Math.cos(turn) + part.drop * Math.sin(turn),
+        y: baselineY + along * Math.sin(turn) - part.drop * Math.cos(turn),
+        // The escapement turns the text about its own origin, in tenths of a
+        // degree counter-clockwise — the same direction a chart's labels turn.
+        ...(prim.escapement ? { rotationDeg: prim.escapement / 10 } : {}),
+      });
+    }
   }
 
   return { shapes, texts, ...(images.length > 0 ? { images } : {}) };
@@ -5916,13 +5933,15 @@ function collectFontResources(
     const pic = resource ? imageResources.get(resource)?.metafile : undefined;
     for (const prim of pic?.prims ?? []) {
       if (prim.kind !== 'text') continue;
-      const reg = options.registry.resolveByStyle(prim.bold === true, prim.italic === true);
-      let bucket = used.get(reg.variant);
-      if (!bucket) {
-        bucket = { parsed: reg.parsed, gids: new Set<number>() };
-        used.set(reg.variant, bucket);
+      for (const part of [prim, ...(prim.rest ?? [])]) {
+        const reg = options.registry.resolveByStyle(part.bold === true, part.italic === true);
+        let bucket = used.get(reg.variant);
+        if (!bucket) {
+          bucket = { parsed: reg.parsed, gids: new Set<number>() };
+          used.set(reg.variant, bucket);
+        }
+        for (const ch of part.text) bucket.gids.add(reg.parsed.glyphForCodepoint(ch.codePointAt(0)!));
       }
-      for (const ch of prim.text) bucket.gids.add(reg.parsed.glyphForCodepoint(ch.codePointAt(0)!));
     }
   };
 

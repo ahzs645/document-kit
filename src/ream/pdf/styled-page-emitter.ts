@@ -1062,7 +1062,11 @@ function emitPageContent(
         out.push('BT');
         out.push(`/${first.font.resourceName} ${formatNumber(first.fontSizePt)} Tf`);
         out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} rg`);
-        out.push(`1 0 0 1 ${formatNumber(ox + t.x)} ${formatNumber(oy + t.y)} Tm`);
+        // document-kit: a turned label (an axis title) turns here as it does in
+        // a picture that stands on its own.
+        const rad = ((t.rotationDeg ?? 0) * Math.PI) / 180;
+        const matrix = [Math.cos(rad), Math.sin(rad), -Math.sin(rad), Math.cos(rad), ox + t.x, oy + t.y];
+        out.push(`${matrix.map(formatNumber).join(' ')} Tm`);
         out.push(first.font.measure.showText(first.text));
         out.push('ET');
       }

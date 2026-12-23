@@ -340,7 +340,10 @@ Each change is marked in the source with a `document-kit:` comment unless noted.
     a chart is drawn with (shapes, paths with arcs, nested `svg`, transforms, `style` declarations, `text` and
     `tspan`, embedded PNGs) and lists what it leaves out in `skipped`; a translucent paint is composited over white
     paper. Two fixes in `metafileDrawing` serve every metafile: a pen's dashes are scaled with its width, and a
-    centred or right-aligned label is shifted along its own turn. Pinned by `tests/ream/svg-picture.test.ts` and
+    centred or right-aligned label is shifted along its own turn. A label's superscripts and restyled words
+    (`tspan`s with `dy` or another type) are carried as `PictureText.rest` and set one after another by the layout,
+    which measures them; the whole line is aligned as one. A turned label in a
+    picture set inline or in a table cell is turned by the PDF and SVG writers, which ignored it there. Pinned by `tests/ream/svg-picture.test.ts` and
     `tests/layout/svg-figures.test.ts`.
 
 30. **Writing native PivotTables authored in the workbook builder** (reamkit 1.35.0,

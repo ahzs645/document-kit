@@ -712,39 +712,56 @@ function decodeBase64(text: string): Uint8Array {
   return out.subarray(0, at);
 }
 
-/** The text a `text` element draws, as runs: each `tspan` that sets a position starts a new one. */
+/**
+ * The text a `text` element draws, as lines: each `tspan` that sets an `x` starts a new one. A `tspan` that only
+ * moves the pen (`dx`, `dy`) or changes the type carries on the line it is in, as a part of its own.
+ */
 function emitText(node: Node, style: Style, m: Matrix, viewport: Viewport, context: Context): void {
-  interface Run {
-    x: number;
+  interface Part {
+    gap: number;
+    /** The part's baseline, in the element's own units. */
     y: number;
     text: string;
     style: Style;
   }
-  const runs: Array<Run> = [];
-  let x = 0;
+  interface Line {
+    x: number;
+    parts: Array<Part>;
+  }
+  const lines: Array<Line> = [];
   let y = 0;
-  const place = (attrs: Record<string, string>, s: Style): boolean => {
+  let gap = 0;
+  let moved = false;
+  const place = (attrs: Record<string, string>, s: Style, first: boolean): void => {
     const ax = firstLength(attrs.x, viewport.width, s.fontSize);
     const ay = firstLength(attrs.y, viewport.height, s.fontSize);
-    const dx = firstLength(attrs.dx, viewport.width, s.fontSize);
-    const dy = firstLength(attrs.dy, viewport.height, s.fontSize);
-    if (ax !== undefined) x = ax;
+    const dx = firstLength(attrs.dx, viewport.width, s.fontSize) ?? 0;
+    const dy = firstLength(attrs.dy, viewport.height, s.fontSize) ?? 0;
     if (ay !== undefined) y = ay;
-    if (dx !== undefined) x += dx;
-    if (dy !== undefined) y += dy;
-    return ax !== undefined || ay !== undefined || dx !== undefined || dy !== undefined;
+    y += dy;
+    if (first || ax !== undefined) {
+      lines.push({ x: (ax ?? 0) + dx, parts: [] });
+      gap = 0;
+    } else {
+      gap += dx;
+    }
+    if (dx !== 0 || dy !== 0 || ay !== undefined) moved = true;
   };
-  // A `tspan` that moves the pen starts a run where it says; one that does not carries on the run before it
-  // (the primitives cannot measure text, so a run's end is not known here).
   const walk = (n: Node, s: Style, first: boolean): void => {
     const attrs = attrsOf(n);
     const own = inherit(s, declarations(attrs));
-    if (place(attrs, own) || first || runs.length === 0) runs.push({ x, y, text: '', style: own });
+    place(attrs, own, first);
     for (const child of childrenOf(n)) {
       const tag = tagOf(child);
       if (tag === undefined) {
-        const run = runs[runs.length - 1]!;
-        run.text += textOf(child).replace(/\s+/g, ' ');
+        const text = textOf(child).replace(/\s+/g, ' ');
+        if (text === '') continue;
+        const { parts } = lines[lines.length - 1]!;
+        const last = parts[parts.length - 1];
+        if (last && !moved && sameType(last.style, own)) last.text += text;
+        else parts.push({ gap, y, text, style: own });
+        gap = 0;
+        moved = false;
       } else if (localName(tag) === 'tspan') {
         walk(child, own, false);
       }
@@ -753,12 +770,21 @@ function emitText(node: Node, style: Style, m: Matrix, viewport: Viewport, conte
   walk(node, style, true);
   const scale = scaleOf(m);
   const angle = Math.atan2(m[1], m[0]);
-  for (const run of runs) {
-    const text = run.text.trim();
-    const s = run.style;
-    if (!text || !s.visible || s.fontSize <= 0) continue;
-    const colour = paint(s.fill, s, s.fillOpacity * s.opacity, context);
-    if (colour === undefined) continue;
+  for (const line of lines) {
+    // White space at either end of a line is not drawn; between its parts it is.
+    const parts = line.parts;
+    if (parts[0]) parts[0].text = parts[0].text.trimStart();
+    const end = parts[parts.length - 1];
+    if (end) end.text = end.text.trimEnd();
+    const drawn = parts.flatMap((part) => {
+      const s = part.style;
+      if (!part.text || !s.visible || s.fontSize <= 0) return [];
+      const colour = paint(s.fill, s, s.fillOpacity * s.opacity, context);
+      return colour === undefined ? [] : [{ ...part, colour }];
+    });
+    const [head, ...rest] = drawn;
+    if (!head) continue;
+    const s = head.style;
     // The primitive takes the baseline or the top; SVG's other baselines are shifted to the alphabetic one.
     const b = s.baseline;
     const shift =
@@ -769,25 +795,55 @@ function emitText(node: Node, style: Style, m: Matrix, viewport: Viewport, conte
           : b === 'text-after-edge' || b === 'ideographic' || b === 'text-bottom'
             ? -0.2 * s.fontSize
             : 0;
-    const [px, py] = apply(m, run.x, run.y + shift);
-    const weight = Number.parseInt(s.fontWeight, 10);
+    const [px, py] = apply(m, line.x, head.y + shift);
     const family = s.fontFamily.split(',')[0]?.trim().replace(/^['"]|['"]$/g, '');
     context.prims.push({
       kind: 'text',
-      text,
+      text: head.text,
       x: px,
       y: py,
       alignH: s.anchor === 'middle' ? 'center' : s.anchor === 'end' ? 'right' : 'left',
       alignBaseline: true,
       sizeLu: s.fontSize * scale,
-      colorHex: colour,
+      colorHex: head.colour,
       ...(family ? { fontFamily: family } : {}),
-      ...(s.fontWeight === 'bold' || weight >= 600 ? { bold: true } : {}),
-      ...(s.fontStyle === 'italic' || s.fontStyle === 'oblique' ? { italic: true } : {}),
+      ...faceOf(s),
       // The picture's y runs down, so a clockwise turn on the page is a positive angle here.
       ...(Math.abs(angle) > 1e-6 ? { escapement: Math.round((-angle * 1800) / Math.PI) } : {}),
+      ...(rest.length > 0
+        ? {
+            rest: rest.map((part) => ({
+              text: part.text,
+              gapLu: part.gap * scale,
+              dropLu: (part.y - head.y) * scale,
+              sizeLu: part.style.fontSize * scale,
+              colorHex: part.colour,
+              ...faceOf(part.style),
+            })),
+          }
+        : {}),
     });
   }
+}
+
+function faceOf(s: Style): { bold?: true; italic?: true } {
+  return {
+    ...(s.fontWeight === 'bold' || Number.parseInt(s.fontWeight, 10) >= 600 ? { bold: true as const } : {}),
+    ...(s.fontStyle === 'italic' || s.fontStyle === 'oblique' ? { italic: true as const } : {}),
+  };
+}
+
+/** Whether two stretches of text are drawn alike, so the second needs no part of its own. */
+function sameType(a: Style, b: Style): boolean {
+  return (
+    a.fontSize === b.fontSize &&
+    a.fontWeight === b.fontWeight &&
+    a.fontStyle === b.fontStyle &&
+    a.fill === b.fill &&
+    a.fillOpacity === b.fillOpacity &&
+    a.opacity === b.opacity &&
+    a.visible === b.visible
+  );
 }
 
 const SKIP_SILENTLY = new Set(['title', 'desc', 'metadata', 'defs', 'style', 'script', 'symbol', 'marker']);
