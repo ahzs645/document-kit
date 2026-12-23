@@ -11,7 +11,7 @@ import {
   type IRunOptions,
   type ParagraphChild,
 } from 'docx'
-import { characterStyleId, resolveImage, resolveSentences } from '../model/index'
+import { characterStyleId, inlineSize, resolveImage, resolveSentences } from '../model/index'
 import type { InlineImage, PictureCrop, RichText, TextStyle } from '../model/types'
 import type { WriterContext } from './context'
 import { fontSize, hex, kernHalfPoints, pixels, twips } from './units'
@@ -248,9 +248,11 @@ export function inlineChildren(text: RichText, context: WriterContext, base: Inl
         // A real check box (a content control Word lets the reader tick), its box drawn from the symbol character.
         children.push(new CheckBox({ checked: inline.checked }))
         break
-      case 'image':
-        children.push(imageRun(inline.image, inline.width, inline.height, inline.alt))
+      case 'image': {
+        const size = inlineSize(inline)
+        children.push(imageRun(inline.image, size.width, size.height, inline.alt))
         break
+      }
       case 'sentence':
         // resolveSentences turned every printed sentence into a text run.
         break

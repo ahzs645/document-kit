@@ -59,7 +59,8 @@ export function imageInfo(bytes: Uint8Array): ImageInfo | null {
 
 /**
  * A picture's format and size: what the caller gave, the rest read from its header. Throws when the bytes are not a
- * PNG or JPEG the kit can read and the caller did not say.
+ * PNG or JPEG the kit can read and the caller did not say. With a `printWidth` the size is the one it is printed at,
+ * so every writer draws it at that width.
  */
 export function resolveImage(image: ImageData): ImageInfo {
   const read = image.format && image.width && image.height ? null : imageInfo(image.bytes)
@@ -69,7 +70,10 @@ export function resolveImage(image: ImageData): ImageInfo {
   if (!format || !width || !height) {
     throw new Error('document-kit: a picture is not a PNG or JPEG whose size can be read; give its format and size')
   }
-  return { format, width, height }
+  if (image.printWidth === undefined) return { format, width, height }
+  if (!(image.printWidth > 0 && Number.isFinite(image.printWidth))) throw new Error('document-kit: a picture\'s printWidth must be a positive number of points')
+  const printed = image.printWidth / POINTS_PER_PIXEL
+  return { format, width: printed, height: (printed * height) / width }
 }
 
 /** Points per pixel, at 96 pixels to the inch. */
@@ -91,4 +95,10 @@ export function fitImage(
   if (!Number.isFinite(scale)) scale = 1
   if (!upscale) scale = Math.min(scale, 1)
   return { width: natural.width * scale, height: natural.height * scale }
+}
+
+/** The size a picture in a line of text is drawn at: as stated, or fitted into that box when it has a `printWidth`. */
+export function inlineSize(inline: { image: ImageData; width: number; height: number }): { width: number; height: number } {
+  const box = { width: inline.width, height: inline.height }
+  return inline.image.printWidth === undefined ? box : fitImage(resolveImage(inline.image), box, true)
 }

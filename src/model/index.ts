@@ -19,7 +19,7 @@ export {
   type FilledSentence,
 } from './inline'
 export { tableColumns, tableGrid, toCell, type PlacedCell, type TableGrid } from './table'
-export { fitImage, imageInfo, POINTS_PER_PIXEL, resolveImage, type ImageInfo } from './image'
+export { fitImage, imageInfo, inlineSize, POINTS_PER_PIXEL, resolveImage, type ImageInfo } from './image'
 export { walkBlocks, walkDocument, type BlockVisit } from './walk'
 export {
   defineCustomBlocks,

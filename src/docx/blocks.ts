@@ -307,11 +307,12 @@ function captionRoom(context: WriterContext, lines: number): number {
 }
 
 function figureBox(block: FigureBlock, context: WriterContext) {
-  if (block.fit === 'page') {
+  const printed = block.image?.printWidth !== undefined
+  if (block.fit === 'page' || printed) {
     const lines = (block.caption ? 2 : 0) + (block.note !== undefined ? 2 : 0)
     // A little slack: a picture one point too tall for the page pushes itself onto the next one.
     const height = context.page.contentHeight - captionRoom(context, lines) - 12
-    return { width: context.width, height, upscale: true, explicitHeight: true }
+    return { width: context.width, height, upscale: !printed, explicitHeight: true }
   }
   const fit = block.fit ?? {}
   return {

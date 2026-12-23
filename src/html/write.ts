@@ -18,6 +18,7 @@ import {
   EMPTY_BOX,
   expandDocument,
   fitImage,
+  inlineSize,
   isRichText,
   numberCaptions,
   pageBox,
@@ -696,9 +697,11 @@ function inlineHtml(text: RichText, ctx: Ctx, base: InlineBase = {}): string {
         out += styledText(`<span class="dk-box">${inline.checked ? CHECKED_BOX : EMPTY_BOX}</span>`, style, ctx)
         break
       }
-      case 'image':
-        out += imgHtml(inline.image, inline.width, inline.height, inline.alt)
+      case 'image': {
+        const size = inlineSize(inline)
+        out += imgHtml(inline.image, size.width, size.height, inline.alt)
         break
+      }
       case 'sentence':
         break
     }
@@ -1030,14 +1033,20 @@ function pictureHtml(image: ImageData, box: { width: number; height: number; ups
   )
 }
 
+/** What the page leaves a picture after `lines` lines of caption and note, as the Word writer counts it. */
+function pageBoxFor(lines: number, ctx: Ctx): { width: number; height: number } {
+  const caption = ctx.state.theme.caption
+  const room = lines * (caption.size ?? ctx.state.theme.body.size) * 1.3 + (caption.before ?? 0) + (caption.after ?? 0)
+  return { width: ctx.width, height: ctx.page.contentHeight - room - 12 }
+}
+
 function figureHtml(block: FigureBlock, ctx: Ctx): string {
   const theme = ctx.state.theme
   let box: { width: number; height: number; upscale: boolean; explicit: boolean }
-  if (block.fit === 'page') {
+  const printed = block.image?.printWidth !== undefined
+  if (block.fit === 'page' || printed) {
     const lines = (block.caption ? 2 : 0) + (block.note !== undefined ? 2 : 0)
-    const size = theme.caption.size ?? theme.body.size
-    const room = lines * size * 1.3 + (theme.caption.before ?? 0) + (theme.caption.after ?? 0)
-    box = { width: ctx.width, height: ctx.page.contentHeight - room - 12, upscale: true, explicit: true }
+    box = { ...pageBoxFor(lines, ctx), upscale: !printed, explicit: true }
   } else {
     const fit = block.fit ?? {}
     box = {
@@ -1072,8 +1081,11 @@ function figureGridHtml(block: FigureGridBlock, ctx: Ctx): string {
   const labelAbove = block.labelPosition === 'above'
   const items = block.items.map((item) => {
     const label = item.label === undefined ? '' : styled('KitNote', inlineHtml(item.label, ctx), ['text-align:center'])
+    const box = item.image?.printWidth === undefined
+      ? { width: inner, height: itemHeight, upscale: block.upscale ?? false }
+      : { ...pageBoxFor(0, ctx), width: inner, upscale: false }
     const picture = item.image
-      ? `<p class="dk-p" style="text-align:center;line-height:1">${pictureHtml(item.image, { width: inner, height: itemHeight, upscale: block.upscale ?? false }, item.alt, undefined, undefined)}</p>`
+      ? `<p class="dk-p" style="text-align:center;line-height:1">${pictureHtml(item.image, box, item.alt, undefined, undefined)}</p>`
       : placeholderHtml(item.placeholder, inner, Math.min(itemHeight, 144), { ...ctx, width: inner })
     const pad = `padding:${pt(look.cellPadding.top)} ${pt(look.cellPadding.right)} ${pt(look.cellPadding.bottom)} ${pt(look.cellPadding.left)}`
     return `<div class="dk-flow"${styleAttr(`${pad};break-inside:avoid`)}>${labelAbove ? label + picture : picture + label}</div>`

@@ -188,6 +188,12 @@ export interface ImageData {
    * `width` and `height` (its size in pixels, for its proportions) when `bytes` is drawn at another scale.
    */
   svg?: string
+  /**
+   * The width it was drawn to be printed at, points. A figure is then drawn at exactly this width, so its text and
+   * lines keep the sizes they were given: `fit` does not apply, and only a narrower column or a shorter page makes it
+   * smaller, in proportion. A drawing registry sets it from a chart's own printed width (`docs/diagrams.md`).
+   */
+  printWidth?: number
 }
 
 /* ------------------------------------------------------------------ shared block parts */
