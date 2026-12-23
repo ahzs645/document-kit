@@ -26,6 +26,7 @@ export default defineConfig({
         'diagrams-d3': 'src/diagrams/d3.ts',
         ream: 'src/ream/index.ts',
         xlsx: 'src/xlsx/index.ts',
+        'word-review': 'src/word-review/index.ts',
       },
     },
     rollupOptions: { external: ['docx', 'fflate', 'fast-xml-parser', 'd3-scale', 'd3-hierarchy', 'd3-shape', 'pptxgenjs'] },

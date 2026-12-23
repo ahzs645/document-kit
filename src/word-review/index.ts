@@ -1,0 +1,5 @@
+export { openWordEditor, type NewBookmark, type NewComment, type NewText, type RevisionStamp, type WordEditor } from './edit'
+export { WordFileError } from './package'
+export { readWordReview } from './read'
+export { acceptedText, isRemoved, isAdded, originalText } from './views'
+export * from './types'

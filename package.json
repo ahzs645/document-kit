@@ -58,6 +58,10 @@
       "types": "./dist/types/xlsx/index.d.ts",
       "import": "./dist/xlsx.js"
     },
+    "./word-review": {
+      "types": "./dist/types/word-review/index.d.ts",
+      "import": "./dist/word-review.js"
+    },
     "./fonts/*": "./fonts/*",
     "./package.json": "./package.json",
     "./diagrams": {
@@ -78,7 +82,8 @@
     "examples/diagrams",
     "docs/diagrams.md",
     "docs/pptx.md",
-    "docs/xlsx.md"
+    "docs/xlsx.md",
+    "docs/word-review.md"
   ],
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json && tsc -p src/template/tsconfig.build.json && tsc -p src/recipe/tsconfig.build.json",
