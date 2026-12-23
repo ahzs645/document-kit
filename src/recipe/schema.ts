@@ -217,6 +217,7 @@ export const BLOCK_KEYS: Record<string, Record<string, Pos>> = {
   floatingImage: { ...BASE, image: 'image', box: 'any', relativeTo: 'scalar', behind: 'scalar', alt: 'text' },
   pageBreak: { ...BASE },
   toc: { ...BASE, title: 'richOpt', levels: 'scalar' },
+  equation: { ...BASE, latex: 'text', number: 'text', bookmark: 'text' },
   spacer: { ...BASE, height: 'scalar' },
   custom: { ...BASE, kind: 'text', data: 'any' },
 }

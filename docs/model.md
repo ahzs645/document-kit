@@ -52,6 +52,7 @@ A section is a run of pages with one page set-up:
   own rule); an empty list means none.
 - `firstPage: { header?, footer? }`: a different first page. A part left out there is empty on that page.
 - `pageNumbers: { start?, format? }`: restart numbering or number in roman or letters.
+- `lineNumbers: true` or `{ every?, restart?: 'page' | 'section' }`: line numbers in the margin of the Word file, as journals ask of a manuscript.
 - `body`: the blocks.
 
 `pageBox(setup, theme)` gives a section's page size, margins and text box in points.
@@ -75,6 +76,7 @@ A section is a run of pages with one page set-up:
 | `floatingImage` | A picture placed out of the flow, behind the text by default: a full-page cover background (`box: 'page'`), a watermark, a mark in a corner (below). |
 | `pageBreak` | The next block starts a new page. Every block also takes `pageBreakBefore`. |
 | `toc` | A table of contents over heading levels 1 to `levels`, filled from the headings when written. Word fills the page numbers when it updates the field; `document-kit/layout` fills them itself, each in its page's numbering. |
+| `equation` | A display equation from `latex`, centred on its own line, with an optional `number` at the right edge and a `bookmark` for it. Word gets native, editable mathematics; the HTML gets MathML. The subset: letters and digits, `^` and `_`, `\frac`, `\sqrt`, `()`, `[]`, `\langle … \rangle`, `\left`/`\right`, `\text`, common Greek letters, `\infty`, `\ln`, `\log`, `\exp`, `\cdot`, `\times` and the comparison signs. Anything else is refused by name. The application numbers its equations. |
 | `spacer` | Vertical space of an exact height. |
 | `custom` | A block the kit does not know, with a `kind` and the application's `data` (below). |
 
@@ -426,7 +428,7 @@ custom blocks first, then turn it.
 
 `numberCaptions(documentOrBlocks)` numbers captioned tables and figures in reading order, each kind on its own
 count (figures and figure grids share one), across every section. A caption with `numbered: false` takes no number;
-`'silent'` takes one but prints its own text alone. `captionLabel` and `captionPrefix` give the printed words. The
+`'silent'` takes one but prints its own text alone. `bookmark` names the caption, for a run with `link: '#name'`. `captionLabel` and `captionPrefix` give the printed words. The
 Word writer writes the number as a `SEQ` field with its value already in it, so Word's table of figures and
 cross-references find it. Custom blocks are numbered after they are expanded (number `expandDocument(doc, registry)`
 to ask what the writer will print).

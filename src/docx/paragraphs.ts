@@ -156,7 +156,7 @@ export function captionParagraph(
       pageBreakBefore: options.breakBefore || undefined,
       alignment: alignment(options.align),
       frame: context.frame,
-      children,
+      children: bookmarked(caption.bookmark, children, context),
     }),
   )
 }

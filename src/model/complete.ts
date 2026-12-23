@@ -223,6 +223,7 @@ function scanBlock(block: Block, push: Push) {
       if (block.image === null) push({ kind: 'figure', what: block.alt || 'Floating picture', ...withSource(block.source) })
       return
     case 'pageBreak':
+    case 'equation':
     case 'spacer':
     case 'custom':
       return

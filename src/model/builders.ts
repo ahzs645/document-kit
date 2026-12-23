@@ -35,6 +35,7 @@ import type {
   SentenceRun,
   SignatureBlock,
   SlotValues,
+  EquationBlock,
   SpacerBlock,
   SpreadsheetBlock,
   TabRun,
@@ -269,6 +270,12 @@ export const floatingImage = (
 export const pageBreak = (): PageBreakBlock => ({ type: 'pageBreak' })
 
 export const toc = (options: Options<TocBlock, never> = {}): TocBlock => ({ ...options, type: 'toc' })
+
+export const equation = (latex: string, options: Options<EquationBlock, 'latex'> = {}): EquationBlock => ({
+  ...options,
+  type: 'equation',
+  latex,
+})
 
 export const spacer = (height: number): SpacerBlock => ({ type: 'spacer', height })
 

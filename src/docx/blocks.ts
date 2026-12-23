@@ -53,6 +53,7 @@ import {
   writeParagraph,
 } from './paragraphs'
 import { bookmarked } from './bookmarks'
+import { writeEquation } from './equation'
 import { spreadsheetTable } from './spreadsheet'
 import { autoLineTables, tableGaps, writeTable } from './table'
 import { border, fontSize, pixels, twips } from './units'
@@ -136,6 +137,8 @@ function writeBlock(block: Block, context: WriterContext, breakBefore: boolean):
       return writeFloatingImage(block, context, breakBefore)
     case 'toc':
       return writeToc(block, context, breakBefore)
+    case 'equation':
+      return [writeEquation(block, context, breakBefore)]
     case 'spacer':
       if (block.height <= 0) return breakBefore ? [gapParagraph(1, true)] : []
       return [gapParagraph(block.height, breakBefore, context.frame)]
@@ -610,6 +613,7 @@ const FRAMED = new Set<Block['type']>([
   'fields',
   'signature',
   'choices',
+  'equation',
   'spacer',
   'figure',
   'pageBreak',

@@ -275,6 +275,8 @@ export interface TabStop {
 export interface Caption {
   text: RichText
   numbered?: boolean | 'silent'
+  /** Named destination for an internal link written as #name, so the text can point at its figures and tables. */
+  bookmark?: string
 }
 
 /* ------------------------------------------------------------------ blocks */
@@ -710,6 +712,16 @@ export interface TocBlock extends BlockBase {
   levels?: number
 }
 
+/** A display equation on a line of its own, centred, from the kit's subset of LaTeX (`docs/model.md`). */
+export interface EquationBlock extends BlockBase {
+  type: 'equation'
+  latex: string
+  /** Printed at the right edge, brackets included: `(1)`. The application numbers its equations. */
+  number?: string
+  /** A name for the number, for a link or a cross-reference to it. */
+  bookmark?: string
+}
+
 export interface SpacerBlock extends BlockBase {
   type: 'spacer'
   /** Points. */
@@ -796,6 +808,7 @@ export type Block =
   | FloatingImageBlock
   | PageBreakBlock
   | TocBlock
+  | EquationBlock
   | SpacerBlock
   | CustomBlock
 
@@ -845,6 +858,11 @@ export interface Section {
   firstPage?: { header?: readonly Block[]; footer?: readonly Block[] }
   /** Page numbering in this section: restart at `start`, and the number style. */
   pageNumbers?: { start?: number; format?: 'decimal' | 'lowerRoman' | 'upperRoman' | 'lowerLetter' | 'upperLetter' }
+  /**
+   * Number the lines in the margin, as journals ask of a manuscript: `true` for every line, or every `every`th. The
+   * count runs on from the section before unless `restart` says otherwise. Word draws them; the HTML and the PDF do not.
+   */
+  lineNumbers?: boolean | { every?: number; restart?: 'page' | 'section' }
   body: readonly Block[]
 }
 

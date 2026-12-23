@@ -1,4 +1,5 @@
 export type * from './types'
+export { closingBracket, parseEquation, type MathNode } from './equation'
 export { DEFAULT_MARGINS, DEFAULT_THEME, PAPER, resolveTheme } from './theme'
 export { darkColor, darkDocument, type DarkOptions } from './dark'
 export { pageBox, type PageBox } from './page'

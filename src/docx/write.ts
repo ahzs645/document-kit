@@ -4,6 +4,7 @@ import {
   Footer,
   Header,
   Packer,
+  LineNumberRestartFormat,
   PageOrientation,
   Paragraph,
   Table,
@@ -163,6 +164,20 @@ function embeddedFonts(fonts: readonly NamedFont[]) {
   return list.length ? { fonts: list } : {}
 }
 
+function lineNumbering(lines: true | { every?: number; restart?: 'page' | 'section' }) {
+  const { every = 1, restart } = lines === true ? {} : lines
+  if (!Number.isInteger(every) || every < 1) throw new Error('document-kit: lineNumbers.every must be a whole number from 1')
+  return {
+    countBy: every,
+    restart:
+      restart === 'page'
+        ? LineNumberRestartFormat.NEW_PAGE
+        : restart === 'section'
+          ? LineNumberRestartFormat.NEW_SECTION
+          : LineNumberRestartFormat.CONTINUOUS,
+  }
+}
+
 function writeSection(section: Section, context: WriterContext): ISectionOptions {
   const { page } = context
   const part = (blocks: readonly Block[], kind: 'header' | 'footer'): Array<Paragraph | Table> => {
@@ -212,6 +227,7 @@ function writeSection(section: Section, context: WriterContext): ISectionOptions
             }
           : {}),
       },
+      ...(section.lineNumbers ? { lineNumbers: lineNumbering(section.lineNumbers) } : {}),
       ...(section.firstPage ? { titlePage: true } : {}),
       ...(section.page?.verticalAlign ? { verticalAlign: SECTION_ALIGN[section.page.verticalAlign] } : {}),
     },

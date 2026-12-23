@@ -77,7 +77,7 @@ default. A `with` naming a parameter the component does not declare is an error,
 ### Block templates
 
 A block template is the model's JSON (`docs/model.md`: `heading`, `paragraph`, `list`, `fields`, `table`, `spreadsheet`, `figure`,
-`figureGrid`, `signature`, `choices`, `pinned`, `frame`, `floatingImage`, `pageBreak`, `toc`, `spacer`, `custom`) in which any string may hold tags. Every key is
+`figureGrid`, `signature`, `choices`, `pinned`, `frame`, `floatingImage`, `pageBreak`, `toc`, `equation`, `spacer`, `custom`) in which any string may hold tags. Every key is
 checked against the model at compile time: a misspelt key is an error naming its JSON path.
 
 A `floatingImage`'s `image` comes from the data like a figure's (`"image": "{{ artwork }}"`); with no value it places

@@ -35,9 +35,11 @@ import {
   type StyleTable,
 } from '../model/index'
 import { choiceBlocks } from '../model/choices'
+import { closingBracket, parseEquation, type MathNode } from '../model/equation'
 import type {
   Align,
   Block,
+  EquationBlock,
   Border,
   Caption,
   CustomPropertyValue,
@@ -398,6 +400,8 @@ function blockHtml(block: Block, ctx: Ctx): string {
       return floatingImageHtml(block, ctx)
     case 'toc':
       return tocHtml(block, ctx)
+    case 'equation':
+      return equationHtml(block, ctx)
     case 'spacer':
       return block.height > 0 ? `<div class="dk-spacer"${styleAttr(`height:${pt(block.height)};flex:none`)}></div>` : ''
     case 'pageBreak':
@@ -417,6 +421,41 @@ function idFor(state: State, wanted: string | undefined, prefix: string): string
   while (state.ids.has(`${prefix}${n}`)) n += 1
   state.ids.add(`${prefix}${n}`)
   return `${prefix}${n}`
+}
+
+/** An equation's tree as MathML, which browsers draw themselves. */
+function mathml(nodes: readonly MathNode[]): string {
+  const row = (inner: readonly MathNode[]) => `<mrow>${mathml(inner)}</mrow>`
+  return nodes
+    .map((node) => {
+      switch (node.type) {
+        case 'run': {
+          const tag = { variable: 'mi', number: 'mn', operator: 'mo', text: 'mtext' }[node.kind]
+          return `<${tag}>${escapeHtml(node.text)}</${tag}>`
+        }
+        case 'fraction':
+          return `<mfrac>${row(node.numerator)}${row(node.denominator)}</mfrac>`
+        case 'root':
+          return `<msqrt>${mathml(node.body)}</msqrt>`
+        case 'group':
+          return `<mrow><mo>${node.open}</mo>${mathml(node.body)}<mo>${closingBracket(node.open)}</mo></mrow>`
+        case 'script': {
+          const base = row(node.base)
+          if (node.sub && node.sup) return `<msubsup>${base}${row(node.sub)}${row(node.sup)}</msubsup>`
+          return node.sub ? `<msub>${base}${row(node.sub)}</msub>` : `<msup>${base}${row(node.sup ?? [])}</msup>`
+        }
+      }
+    })
+    .join('')
+}
+
+function equationHtml(block: EquationBlock, ctx: Ctx): string {
+  const id = block.bookmark ? ` id="${escapeHtml(idFor(ctx.state, block.bookmark, 'dk-eq'))}"` : ''
+  const number = block.number === undefined ? '' : `<span${id}>${escapeHtml(block.number)}</span>`
+  return (
+    `<div class="dk-equation"${styleAttr('display:grid;grid-template-columns:1fr auto 1fr;align-items:center')}><span></span>` +
+    `<math display="block">${mathml(parseEquation(block.latex))}</math><span${styleAttr('text-align:right')}>${number}</span></div>`
+  )
 }
 
 function headingHtml(block: HeadingBlock, ctx: Ctx): string {
@@ -831,7 +870,8 @@ function captionHtml(block: CaptionedBlock, caption: Caption, ctx: Ctx, css: str
   const number = ctx.state.captions.get(block)
   const own = inlineHtml(caption.text, ctx, block.source ? { source: block.source } : {})
   const prefix = captionPrefix(kind, caption, number, ctx.state.theme, own.length > 0)
-  return styled('Caption', `${escapeHtml(prefix)}${own}`, css)
+  const text = `${escapeHtml(prefix)}${own}`
+  return styled('Caption', caption.bookmark ? `<span id="${escapeHtml(idFor(ctx.state, caption.bookmark, 'dk-c'))}">${text}</span>` : text, css)
 }
 
 function tableHtml(table: TableBlock, ctx: Ctx, number?: number): string {
