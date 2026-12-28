@@ -2,6 +2,7 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { XMLParser } from 'fast-xml-parser'
 import { encodePng } from '../ream/core/png-encode'
+import { xmlValue } from '../xml'
 
 export interface EmbeddedWorkbook {
   /** A trusted, macro-free .xlsx, e.g. the bytes returned by writeWorkbook. */
@@ -62,7 +63,7 @@ function workbookIcon(): Uint8Array {
 }
 
 function objectParagraph(name: string): string {
-  const label = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const label = xmlValue(name)
   return (
     '<w:p><w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr><w:r>' +
     '<w:object w:dxaOrig="440" w:dyaOrig="440">' +

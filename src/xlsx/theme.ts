@@ -7,6 +7,7 @@ import type { Border, ThemeInput, ThemeText } from '../model/types'
 import { resolveTheme } from '../model/theme'
 import type { BorderEdge, CellStyle, Color, FontStyle } from './style'
 import { normalizeColor } from './style'
+import { xmlValue } from '../xml'
 
 /** The twelve colours of a theme. */
 export interface ThemeColors {
@@ -47,9 +48,6 @@ const DEFAULT_COLORS: Required<ThemeColors> = {
   followedHyperlink: '954F72',
 }
 
-const esc = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
 /**
  * `xl/theme/theme1.xml` for a theme: the colour scheme, the font scheme, and the plain format scheme (fills, lines,
  * effects) every theme must carry. Unset colours and fonts are those of Office's own default theme (Calibri).
@@ -59,9 +57,9 @@ export function themeXml(theme: WorkbookTheme = {}): string {
   for (const [k, v] of Object.entries(theme.colors ?? {})) {
     if (v !== undefined) (c as Record<string, string>)[k] = normalizeColor(v)
   }
-  const major = esc(theme.majorFont ?? 'Calibri Light')
-  const minor = esc(theme.minorFont ?? 'Calibri')
-  const name = esc(theme.name ?? 'Office Theme')
+  const major = xmlValue(theme.majorFont ?? 'Calibri Light')
+  const minor = xmlValue(theme.minorFont ?? 'Calibri')
+  const name = xmlValue(theme.name ?? 'Office Theme')
   const srgb = (tag: string, hex: string): string => `<a:${tag}><a:srgbClr val="${hex}"/></a:${tag}>`
   const solid = (inner: string): string => `<a:solidFill>${inner}</a:solidFill>`
   const phClr = (mods = ''): string => `<a:schemeClr val="phClr">${mods}</a:schemeClr>`

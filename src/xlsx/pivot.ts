@@ -3,6 +3,7 @@ import type { Sheet } from '../ream/core/ir/sheet'
 import type { Cell, RowSpec, SheetSpec } from './build'
 import type { CellStyle } from './style'
 import { cellAddress } from './address'
+import { xmlValue } from '../xml'
 
 export interface PivotSpec {
   /** Name of the source sheet. Its first row supplies the field names. */
@@ -35,8 +36,8 @@ const xmlns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 const rels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const encoder = new TextEncoder()
 const xml = (body: string) => encoder.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + body)
-const escape = (s: string) => s.replace(/[&<>"\t\n\r]/g, (v) =>
-  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\t': '&#9;', '\n': '&#10;', '\r': '&#13;' })[v]!)
+const escape = (s: string) =>
+  xmlValue(s).replace(/[\t\n\r]/g, (v) => ({ '\t': '&#9;', '\n': '&#10;', '\r': '&#13;' })[v]!)
 const invalid = (why: string): never => { throw new Error(`document-kit/xlsx: pivot ${why}`) }
 
 function scalar(cell: Cell): Scalar {

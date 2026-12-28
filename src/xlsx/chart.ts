@@ -7,6 +7,7 @@
 import type { Color } from './style'
 import { normalizeColor } from './style'
 import { parseRange, quoteSheet, rangeAddress } from './address'
+import { xmlValue } from '../xml'
 
 /** How a line is drawn. */
 export type LineDash = 'solid' | 'dot' | 'dash' | 'lgDash' | 'dashDot' | 'lgDashDot' | 'lgDashDotDot' | 'sysDash' | 'sysDot' | 'sysDashDot'
@@ -78,9 +79,6 @@ export interface ChartContext {
   readonly read: (sheet: string, range: string) => RangeData
 }
 
-const esc = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
 const C_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart'
 const A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -105,21 +103,21 @@ function numCache(data: RangeData, formatCode?: string): string {
     .map((v, i) => (typeof v === 'number' ? `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>` : ''))
     .join('')
   return (
-    `<c:numCache><c:formatCode>${esc(formatCode ?? data.formatCode ?? 'General')}</c:formatCode>` +
+    `<c:numCache><c:formatCode>${xmlValue(formatCode ?? data.formatCode ?? 'General')}</c:formatCode>` +
     `<c:ptCount val="${data.values.length}"/>${pts}</c:numCache>`
   )
 }
 
 function strCache(data: RangeData): string {
   const pts = data.values
-    .map((v, i) => (v === null ? '' : `<c:pt idx="${i}"><c:v>${esc(String(v))}</c:v></c:pt>`))
+    .map((v, i) => (v === null ? '' : `<c:pt idx="${i}"><c:v>${xmlValue(String(v))}</c:v></c:pt>`))
     .join('')
   return `<c:strCache><c:ptCount val="${data.values.length}"/>${pts}</c:strCache>`
 }
 
 function numRef(ref: string, ctx: ChartContext, formatCode?: string): string {
   const { sheet, range } = splitRef(ref, ctx.sheetName)
-  return `<c:numRef><c:f>${esc(absRef(sheet, range))}</c:f>${numCache(ctx.read(sheet, range), formatCode)}</c:numRef>`
+  return `<c:numRef><c:f>${xmlValue(absRef(sheet, range))}</c:f>${numCache(ctx.read(sheet, range), formatCode)}</c:numRef>`
 }
 
 function catRef(ref: string, ctx: ChartContext, numeric: boolean, formatCode?: string): string {
@@ -127,16 +125,16 @@ function catRef(ref: string, ctx: ChartContext, numeric: boolean, formatCode?: s
   const data = ctx.read(sheet, range)
   const allNumbers = data.values.every((v) => v === null || typeof v === 'number')
   if (numeric || allNumbers) {
-    return `<c:numRef><c:f>${esc(absRef(sheet, range))}</c:f>${numCache(data, formatCode)}</c:numRef>`
+    return `<c:numRef><c:f>${xmlValue(absRef(sheet, range))}</c:f>${numCache(data, formatCode)}</c:numRef>`
   }
-  return `<c:strRef><c:f>${esc(absRef(sheet, range))}</c:f>${strCache(data)}</c:strRef>`
+  return `<c:strRef><c:f>${xmlValue(absRef(sheet, range))}</c:f>${strCache(data)}</c:strRef>`
 }
 
 function txXml(name: ChartSeriesSpec['name'], ctx: ChartContext): string {
   if (name === undefined) return ''
-  if (typeof name === 'string') return `<c:tx><c:v>${esc(name)}</c:v></c:tx>`
+  if (typeof name === 'string') return `<c:tx><c:v>${xmlValue(name)}</c:v></c:tx>`
   const { sheet, range } = splitRef(name.ref, ctx.sheetName)
-  return `<c:tx><c:strRef><c:f>${esc(absRef(sheet, range))}</c:f>${strCache(ctx.read(sheet, range))}</c:strRef></c:tx>`
+  return `<c:tx><c:strRef><c:f>${xmlValue(absRef(sheet, range))}</c:f>${strCache(ctx.read(sheet, range))}</c:strRef></c:tx>`
 }
 
 function solid(color: string): string {
@@ -180,7 +178,7 @@ function titleXml(text: string | undefined, size = 1400): string {
   if (!text) return ''
   return (
     '<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>' +
-    `<a:p><a:pPr><a:defRPr sz="${size}" b="1"/></a:pPr><a:r><a:rPr lang="en-US" sz="${size}" b="1"/><a:t>${esc(text)}</a:t></a:r></a:p>` +
+    `<a:p><a:pPr><a:defRPr sz="${size}" b="1"/></a:pPr><a:r><a:rPr lang="en-US" sz="${size}" b="1"/><a:t>${xmlValue(text)}</a:t></a:r></a:p>` +
     '</c:rich></c:tx><c:overlay val="0"/></c:title>'
   )
 }
@@ -203,7 +201,7 @@ function axisCommon(id: number, a: ChartAxisSpec | undefined, pos: string, gridD
     `<c:axPos val="${pos}"/>` +
     ((a?.gridLines ?? gridDefault) ? '<c:majorGridlines/>' : '') +
     titleXml(a?.title, 1000) +
-    (fmt !== undefined ? `<c:numFmt formatCode="${esc(fmt)}" sourceLinked="0"/>` : '') +
+    (fmt !== undefined ? `<c:numFmt formatCode="${xmlValue(fmt)}" sourceLinked="0"/>` : '') +
     '<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
   )
 }

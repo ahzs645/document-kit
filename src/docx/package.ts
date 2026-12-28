@@ -15,6 +15,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CustomPropertyValue } from '../model/types'
 import { embedWorkbook, type EmbeddedWorkbook } from './embedWorkbook'
+import { xmlValue } from '../xml'
 
 export interface NormalizeOptions {
   /** Attach a .xlsx to a newly authored document. */
@@ -202,15 +203,12 @@ function fontKeyOf(bytes: Uint8Array, part: string): string {
   return `${all.slice(0, 8)}-${all.slice(8, 12)}-${all.slice(12, 16)}-${all.slice(16, 20)}-${all.slice(20, 32)}`
 }
 
-const escapeXml = (value: string): string =>
-  value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-
 /** `docProps/custom.xml` for the properties, each value in its own type. Throws on a name or value it cannot write. */
 export function customXml(properties: Readonly<Record<string, CustomPropertyValue>>): string {
   const items = Object.entries(properties).map(([name, value], index) => {
     if (!name.trim() || name.length > 255) throw new Error(`document-kit: a custom property's name must be 1 to 255 characters (${JSON.stringify(name)})`)
     let typed: string
-    if (typeof value === 'string') typed = `<vt:lpwstr>${escapeXml(value)}</vt:lpwstr>`
+    if (typeof value === 'string') typed = `<vt:lpwstr>${xmlValue(value)}</vt:lpwstr>`
     else if (typeof value === 'boolean') typed = `<vt:bool>${value ? 'true' : 'false'}</vt:bool>`
     else if (typeof value === 'number') {
       if (!Number.isFinite(value)) throw new Error(`document-kit: the custom property "${name}" is not a finite number`)
@@ -221,7 +219,7 @@ export function customXml(properties: Readonly<Record<string, CustomPropertyValu
     } else {
       throw new Error(`document-kit: the custom property "${name}" must be text, a number, a yes/no or a Date`)
     }
-    return `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${index + 2}" name="${escapeXml(name)}">${typed}</property>`
+    return `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${index + 2}" name="${xmlValue(name)}">${typed}</property>`
   })
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +

@@ -2,6 +2,7 @@
 import { solidParts, transformPath, type Box, type Segment } from './geometry'
 import type { FontMetrics } from './eot'
 import type { Gradient, Item, Line, Paint, PictureItem, Run, ShapeItem, TextItem } from './scene'
+import { xmlValue } from '../xml'
 
 export interface SlideContext {
   /** Theme names for colours and families, so a change of theme changes the slides. */
@@ -15,7 +16,6 @@ export interface SlideContext {
 
 export const EMU = 12700
 export const emu = (points: number) => Math.round(points * EMU)
-export const xml = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const percent = (share: number) => Math.round(share * 100000)
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
 
@@ -48,7 +48,7 @@ function pathXml(path: Segment[], box: Box, evenOdd: boolean, filled: boolean): 
 }
 
 export function runProperties(run: Run, context: Pick<SlideContext, 'colours' | 'families'>, tag = 'a:rPr'): string {
-  const face = context.families.get(run.family.toLowerCase()) ?? xml(run.family)
+  const face = context.families.get(run.family.toLowerCase()) ?? xmlValue(run.family)
   const [ea, cs] = /^\+m[jn]-lt$/.test(face) ? [face.replace('lt', 'ea'), face.replace('lt', 'cs')] : [face, face]
   return `<${tag} lang="en-US" sz="${Math.max(100, Math.round(run.size * 100))}" b="${run.bold ? 1 : 0}" i="${run.italic ? 1 : 0}"${Math.abs(run.tracking) > 0.005 ? ` spc="${Math.round(run.tracking * 100)}"` : ''} dirty="0"><a:solidFill>${colourXml(run.paint, context.colours)}</a:solidFill>${run.highlight ? `<a:highlight>${colourXml({ hex: run.highlight, alpha: 1 }, context.colours)}</a:highlight>` : ''}<a:latin typeface="${face}"/><a:ea typeface="${ea}"/><a:cs typeface="${cs}"/></${tag}>`
 }
@@ -77,7 +77,7 @@ export function textFrame(item: TextItem, metrics: SlideContext['metrics']): { b
 export function slideShapes(items: readonly Item[], context: SlideContext): { xml: string; title: boolean } {
   let next = 1
   let title = false
-  const ids = (name: string, label?: string) => { next += 1; return `<p:cNvPr id="${next}" name="${xml(label && label.length < 60 ? label : `${name} ${next - 1}`)}"${label ? ` descr="${xml(label)}"` : ''}/>` }
+  const ids = (name: string, label?: string) => { next += 1; return `<p:cNvPr id="${next}" name="${xmlValue(label && label.length < 60 ? label : `${name} ${next - 1}`)}"${label ? ` descr="${xmlValue(label)}"` : ''}/>` }
 
   const shape = (item: ShapeItem): string => {
     const { geometry, box } = item
@@ -105,8 +105,8 @@ export function slideShapes(items: readonly Item[], context: SlideContext): { xm
     const name = isTitle ? 'Title' : item.text.replace(/\s+/g, ' ').slice(0, 40)
     next += 1
     // Every property is written, so a layout's own title style never moves or recolours what was drawn.
-    const paragraphs = item.paragraphs.map(({ runs, before }) => `<a:p><a:pPr marL="0" indent="0" algn="${item.align}"><a:lnSpc><a:spcPct val="${percent(spacing)}"/></a:lnSpc><a:spcBef><a:spcPts val="${Math.round(before * 100)}"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft><a:buNone/></a:pPr>${runs.map(run => `<a:r>${runProperties(run, context)}<a:t>${xml(run.text)}</a:t></a:r>`).join('')}</a:p>`).join('')
-    return `<p:sp><p:nvSpPr><p:cNvPr id="${next}" name="${xml(name)}"/><p:cNvSpPr${isTitle ? '' : ' txBox="1"'}>${isTitle ? '<a:spLocks noGrp="1"/>' : ''}</p:cNvSpPr><p:nvPr>${isTitle ? '<p:ph type="title"/>' : ''}</p:nvPr></p:nvSpPr><p:spPr>${xfrm(box, item.rotate)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${item.wraps ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"><a:${item.wraps ? 'noAutofit' : 'spAutoFit'}/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`
+    const paragraphs = item.paragraphs.map(({ runs, before }) => `<a:p><a:pPr marL="0" indent="0" algn="${item.align}"><a:lnSpc><a:spcPct val="${percent(spacing)}"/></a:lnSpc><a:spcBef><a:spcPts val="${Math.round(before * 100)}"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft><a:buNone/></a:pPr>${runs.map(run => `<a:r>${runProperties(run, context)}<a:t>${xmlValue(run.text)}</a:t></a:r>`).join('')}</a:p>`).join('')
+    return `<p:sp><p:nvSpPr><p:cNvPr id="${next}" name="${xmlValue(name)}"/><p:cNvSpPr${isTitle ? '' : ' txBox="1"'}>${isTitle ? '<a:spLocks noGrp="1"/>' : ''}</p:cNvSpPr><p:nvPr>${isTitle ? '<p:ph type="title"/>' : ''}</p:nvPr></p:nvSpPr><p:spPr>${xfrm(box, item.rotate)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${item.wraps ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"><a:${item.wraps ? 'noAutofit' : 'spAutoFit'}/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`
   }
 
   const draw = (item: Item): string => {

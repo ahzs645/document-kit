@@ -1,5 +1,6 @@
 import { line } from 'd3-shape'
 import type { DiagramFonts, DiagramTheme } from './types'
+import { xmlValue } from '../xml'
 
 export const defaults: DiagramTheme = {
   ink: '#151515',
@@ -12,8 +13,7 @@ export const defaults: DiagramTheme = {
   font: 'Arial',
   fontSize: 17,
 }
-export const escape = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!)
+export const escape = (s: string) => xmlValue(s).replace(/'/g, '&apos;')
 export function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error('Diagram: ' + message)
 }

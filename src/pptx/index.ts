@@ -7,7 +7,8 @@ import { strToU8, zipSync, type Zippable } from 'fflate'
 import { fontEmbeddingReport, type FontEmbedding, type NamedFont } from '../model/fonts'
 import { fontMetrics, writeFntData, type FontMetrics } from './eot'
 import { parseColour, readScene, type Item, type Paint, type PictureItem, type Run, type Scene } from './scene'
-import { colourXml, emu, runProperties, slideShapes, textFrame, xml, type SlideContext } from './slide'
+import { colourXml, emu, runProperties, slideShapes, textFrame, type SlideContext } from './slide'
+import { xmlValue } from '../xml'
 
 export interface DrawnPage {
   /** The slide's name, and the section heading PowerPoint lists it under. */
@@ -64,9 +65,9 @@ const relationships = (list: ReadonlyArray<readonly [id: string, type: string, t
 const hexOf = (value: string | undefined, fallback: string) => parseColour(value)?.hex ?? fallback
 
 function themeXml(name: string, colours: Record<string, string>, heading: string, body: string): string {
-  const font = (tag: string, face: string) => `<a:${tag}><a:latin typeface="${xml(face)}"/><a:ea typeface=""/><a:cs typeface=""/></a:${tag}>`
+  const font = (tag: string, face: string) => `<a:${tag}><a:latin typeface="${xmlValue(face)}"/><a:ea typeface=""/><a:cs typeface=""/></a:${tag}>`
   const solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
-  return `${HEAD}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="${xml(name)}"><a:themeElements><a:clrScheme name="${xml(name)}">${Object.entries(colours).map(([key, hex]) => `<a:${key}><a:srgbClr val="${hex}"/></a:${key}>`).join('')}</a:clrScheme><a:fontScheme name="${xml(name)}">${font('majorFont', heading)}${font('minorFont', body)}</a:fontScheme><a:fmtScheme name="Office"><a:fillStyleLst>${solid.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${[6350, 12700, 19050].map(w => `<a:ln w="${w}">${solid}<a:prstDash val="solid"/></a:ln>`).join('')}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${solid.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>`
+  return `${HEAD}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="${xmlValue(name)}"><a:themeElements><a:clrScheme name="${xmlValue(name)}">${Object.entries(colours).map(([key, hex]) => `<a:${key}><a:srgbClr val="${hex}"/></a:${key}>`).join('')}</a:clrScheme><a:fontScheme name="${xmlValue(name)}">${font('majorFont', heading)}${font('minorFont', body)}</a:fontScheme><a:fmtScheme name="Office"><a:fillStyleLst>${solid.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${[6350, 12700, 19050].map(w => `<a:ln w="${w}">${solid}<a:prstDash val="solid"/></a:ln>`).join('')}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${solid.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>`
 }
 
 /** The commonest entry of a list, the first one on a tie. */
@@ -158,7 +159,7 @@ export async function writePptx(pages: readonly DrawnPage[], options: WritePptxO
       const item = items.find(entry => entry.type === 'text' && entry.text.replace(/\s+/g, ' ').trim().toLowerCase() === page.heading!.replace(/\s+/g, ' ').trim().toLowerCase())
       if (item?.type === 'text' && item.align === 'l' && !item.rotate) headingFrames.push({ ...textFrame(item, metrics).box, run: item.paragraphs[0]!.runs[0]! })
     }
-    put(`ppt/slides/slide${index + 1}.xml`, `${HEAD}<p:sld ${NS}><p:cSld${page.title ? ` name="${xml(page.title)}"` : ''}>${background ? `<p:bg><p:bgPr><a:solidFill>${colourXml(background, colours)}</a:solidFill><a:effectLst/></p:bgPr></p:bg>` : ''}<p:spTree>${TREE}${body}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`)
+    put(`ppt/slides/slide${index + 1}.xml`, `${HEAD}<p:sld ${NS}><p:cSld${page.title ? ` name="${xmlValue(page.title)}"` : ''}>${background ? `<p:bg><p:bgPr><a:solidFill>${colourXml(background, colours)}</a:solidFill><a:effectLst/></p:bgPr></p:bg>` : ''}<p:spTree>${TREE}${body}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`)
     return { title, links, background }
   })
   slides.forEach((slide, index) => {
@@ -214,14 +215,14 @@ export async function writePptx(pages: readonly DrawnPage[], options: WritePptxO
     if (sections.at(-1)?.name !== name) sections.push({ name, ids: [] })
     sections.at(-1)!.ids.push(slideIds[index]!.number)
   })
-  const sectionList = sections.length ? `<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">${sections.map((section, index) => `<p14:section name="${xml(section.name)}" id="{00000000-0000-4000-8000-${(index + 1).toString(16).toUpperCase().padStart(12, '0')}}"><p14:sldIdLst>${section.ids.map(id => `<p14:sldId id="${id}"/>`).join('')}</p14:sldIdLst></p14:section>`).join('')}</p14:sectionLst></p:ext></p:extLst>` : ''
-  const fontList = embedded.size ? `<p:embeddedFontLst>${[...embedded].map(([family, slots]) => `<p:embeddedFont><p:font typeface="${xml(family)}"/>${(['regular', 'bold', 'italic', 'boldItalic'] as const).map(slot => (slots[slot] ? `<p:${slot} r:id="${slots[slot]}"/>` : '')).join('')}</p:embeddedFont>`).join('')}</p:embeddedFontLst>` : ''
+  const sectionList = sections.length ? `<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">${sections.map((section, index) => `<p14:section name="${xmlValue(section.name)}" id="{00000000-0000-4000-8000-${(index + 1).toString(16).toUpperCase().padStart(12, '0')}}"><p14:sldIdLst>${section.ids.map(id => `<p14:sldId id="${id}"/>`).join('')}</p14:sldIdLst></p14:section>`).join('')}</p14:sectionLst></p:ext></p:extLst>` : ''
+  const fontList = embedded.size ? `<p:embeddedFontLst>${[...embedded].map(([family, slots]) => `<p:embeddedFont><p:font typeface="${xmlValue(family)}"/>${(['regular', 'bold', 'italic', 'boldItalic'] as const).map(slot => (slots[slot] ? `<p:${slot} r:id="${slots[slot]}"/>` : '')).join('')}</p:embeddedFont>`).join('')}</p:embeddedFontLst>` : ''
   put('ppt/presentation.xml', `${HEAD}<p:presentation ${NS}${embedded.size ? ' embedTrueTypeFonts="1"' : ''}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${slideIds.map(({ id, number }) => `<p:sldId id="${number}" r:id="${id}"/>`).join('')}</p:sldIdLst><p:sldSz cx="${emu(width)}" cy="${emu(height)}"/><p:notesSz cx="6858000" cy="9144000"/>${fontList}${sectionList}</p:presentation>`)
   put('ppt/_rels/presentation.xml.rels', relationships(main))
   put('ppt/presProps.xml', `${HEAD}<p:presentationPr ${NS}/>`)
   put('ppt/viewProps.xml', `${HEAD}<p:viewPr ${NS}/>`)
   put('ppt/tableStyles.xml', `${HEAD}<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`)
-  const element = (tag: string, value: string | undefined) => (value ? `<${tag}>${xml(value)}</${tag}>` : '')
+  const element = (tag: string, value: string | undefined) => (value ? `<${tag}>${xmlValue(value)}</${tag}>` : '')
   put('docProps/core.xml', `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">${element('dc:title', options.title)}${element('dc:subject', options.subject)}${element('dc:creator', options.author ?? 'document-kit')}</cp:coreProperties>`)
   put('docProps/app.xml', `${HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>document-kit</Application><Slides>${pages.length}</Slides></Properties>`)
   put('_rels/.rels', relationships([['rId1', `${OFFICE}/officeDocument`, 'ppt/presentation.xml'], ['rId2', 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties', 'docProps/core.xml'], ['rId3', `${OFFICE}/extended-properties`, 'docProps/app.xml']]))

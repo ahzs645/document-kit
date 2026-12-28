@@ -9,6 +9,7 @@ import { strToU8, zipSync, type Zippable } from 'fflate'
 import { OpcPackage, isOoxmlRel, relsPathFor, type Relationship } from '../ream/core/opc'
 import { resolveInternalEntities } from '../ream/core/opc/xml-entities'
 import { poChildren, poIs, poTag, type PoNode } from '../ream/core/po-helpers'
+import { xmlText, xmlValue } from '../xml'
 
 export type XmlTree = PoNode[]
 
@@ -41,15 +42,8 @@ const parser = new XMLParser({
 
 const decoder = new TextDecoder('utf-8')
 
-/** Characters XML 1.0 has no way to write. */
-// eslint-disable-next-line no-control-regex
-const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
-
-export const escapeXml = (value: string): string =>
-  value.replace(NOT_XML, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
 const escapeAttribute = (value: string): string =>
-  escapeXml(value).replace(/"/g, '&quot;').replace(/\n/g, '&#10;').replace(/\t/g, '&#9;')
+  xmlValue(value).replace(/\n/g, '&#10;').replace(/\t/g, '&#9;')
 
 export const parseXmlTree = (xml: string): XmlTree => parser.parse(resolveInternalEntities(xml)) as XmlTree
 
@@ -60,7 +54,7 @@ export const serializeXmlTree = (tree: readonly PoNode[]): string => {
   const write = (nodes: readonly PoNode[]) => {
     for (const node of nodes) {
       if ('#text' in node) {
-        output += escapeXml(String(node['#text']))
+        output += xmlText(String(node['#text']))
         continue
       }
       const tag = poTag(node)
