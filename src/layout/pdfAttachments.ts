@@ -11,9 +11,9 @@
 import { Unzlib } from 'fflate';
 
 import type { PdfDict, PdfValue } from '../ream/pdf/objects';
-import { PDF_NULL, PdfHexString, PdfName, PdfStream } from '../ream/pdf/objects';
+import { PDF_NULL, PdfName, PdfStream } from '../ream/pdf/objects';
 import { PdfFile } from '../ream/pdf-reader/document';
-import { pdfTextString } from '../ream/pdf-reader/encodings';
+import { startsWithPdfHeader, textOf } from './pdfRead';
 
 /** One file a PDF carries, as {@link readPdfAttachments} reads it. */
 export interface PdfAttachmentFile {
@@ -109,19 +109,6 @@ export function readPdfAttachments(pdf: Uint8Array, options: ReadPdfAttachmentsO
     });
   }
   return out;
-}
-
-function startsWithPdfHeader(bytes: Uint8Array): boolean {
-  // §7.5.2 — the header is in the first line; readers accept it within the first kilobyte.
-  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
-  return head.includes('%PDF-');
-}
-
-/** A PDF text string (§7.9.2.2) as text, or undefined for anything else. */
-function textOf(value: PdfValue): string | undefined {
-  if (value instanceof PdfHexString) return pdfTextString(value.bytes);
-  if (typeof value === 'string') return pdfTextString(Uint8Array.from(value, (c) => c.charCodeAt(0) & 0xff));
-  return undefined;
 }
 
 /**

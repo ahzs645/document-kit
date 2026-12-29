@@ -42,6 +42,10 @@
       "types": "./dist/types/layout/pdfAttachmentsEntry.d.ts",
       "import": "./dist/pdf-attachments.js"
     },
+    "./pdf-form": {
+      "types": "./dist/types/pdf-form/index.d.ts",
+      "import": "./dist/pdf-form.js"
+    },
     "./template": {
       "types": "./dist/types/template/index.d.ts",
       "import": "./dist/template.js"
@@ -81,6 +85,7 @@
     "README.md",
     "examples/diagrams",
     "docs/diagrams.md",
+    "docs/pdf-form.md",
     "docs/pptx.md",
     "docs/xlsx.md",
     "docs/word-review.md"

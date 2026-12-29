@@ -11,7 +11,7 @@ import { unzlibSync } from 'fflate';
 
 import { buildDecryptor } from './decrypt';
 import { Lexer } from './lexer';
-import { parseIndirectObject, parseObject } from './parser';
+import { type IndirectObject, parseIndirectObject, parseObject } from './parser';
 import { reversePredictor } from './predictor';
 import { ascii85Decode, asciiHexDecode, runLengthDecode } from './stream-filters';
 import type { Decryptor } from './decrypt';
@@ -67,6 +67,8 @@ export class PdfFile {
   // Why an encrypted document has none: its password was refused, or its handler.
   private refused: 'password' | 'handler' | undefined;
   private encryptObjNum = -1;
+  // document-kit: what a scan of the file finds, once an entry has pointed at the wrong place.
+  private scanned: ReadonlyMap<number, XrefEntry> | undefined;
 
   private constructor(
     private readonly buf: Uint8Array,
@@ -108,7 +110,8 @@ export class PdfFile {
       const scanned = bruteForceScan(bytes, unknownFilters, filters);
       for (const [id, entry] of scanned.xref) if (!xref.has(id)) xref.set(id, entry);
       if (!(trailer.get('Root') instanceof PdfRef) && scanned.root) {
-        trailer = new Map(trailer);
+        // document-kit: with what else the file's own trailer says, `/Encrypt` above all.
+        trailer = new Map([...scanned.trailer, ...trailer]);
         trailer.set('Root', scanned.root);
       }
     }
@@ -157,7 +160,7 @@ export class PdfFile {
     let result: PdfValue = PDF_NULL;
     if (entry.kind === 'uncompressed') {
       if (entry.offset >= 0 && entry.offset < this.buf.length) {
-        const obj = parseIndirectObject(new Lexer(this.buf, entry.offset), this.lengthResolver);
+        const obj = this.objectAt(value.id, entry.offset);
         result = obj ? obj.value : PDF_NULL;
         // Decrypt every string/stream (§7.6) — except the /Encrypt dict itself,
         // whose strings are the keys. Compressed objects are already plaintext
@@ -173,6 +176,20 @@ export class PdfFile {
     return result;
   }
 
+  /**
+   * document-kit: the object an uncompressed entry points at. An entry that points at something else (a table whose
+   * offsets are out by a few bytes) is looked up in a scan of the file, made once and only when it is needed; the
+   * object the entry does point at stands when the scan finds no other.
+   */
+  private objectAt(id: number, offset: number): IndirectObject | undefined {
+    const obj = parseIndirectObject(new Lexer(this.buf, offset), this.lengthResolver);
+    if (obj?.id === id) return obj;
+    this.scanned ??= bruteForceScan(this.buf, this.unknownFilters, this.filters).xref;
+    const found = this.scanned.get(id);
+    if (found?.kind !== 'uncompressed' || found.offset === offset) return obj;
+    return parseIndirectObject(new Lexer(this.buf, found.offset), this.lengthResolver) ?? obj;
+  }
+
   /** Decode (once) the members of an object stream (§7.5.7) and return objNum → value. */
   private objectFromStream(streamObj: number): Map<number, PdfValue> {
     const cached = this.objStmCache.get(streamObj);
@@ -181,7 +198,7 @@ export class PdfFile {
     this.objStmCache.set(streamObj, out); // cycle guard
     const entry = this.xref.get(streamObj);
     if (!entry || entry.kind !== 'uncompressed') return out;
-    const obj = parseIndirectObject(new Lexer(this.buf, entry.offset), this.lengthResolver);
+    const obj = this.objectAt(streamObj, entry.offset);
     if (!obj || !(obj.value instanceof PdfStream)) return out;
     let stream = obj.value;
     if (this.decryptor) {
@@ -640,6 +657,11 @@ function applyStreamPredictor(file: PdfFile, dict: PdfDict, data: Uint8Array): U
 // Linear recovery: scan for every `N G obj`, recording the latest offset per
 // object number and the first /Catalog; then index any object streams found, so
 // the objects they pack are reachable too.
+//
+// document-kit: a stream's data is stepped over, not read as tokens. Compressed
+// data holds stray `(` and `<` bytes, and the string one opened ran over the
+// objects behind it: thirty-five of forty forms with a wrong `startxref` lost
+// their fields. The file's trailers are kept too, for `/Encrypt` and the root.
 function bruteForceScan(
   buf: Uint8Array,
   unknown: Set<string>,
@@ -647,9 +669,12 @@ function bruteForceScan(
 ): {
   xref: Map<number, XrefEntry>;
   root: PdfRef | undefined;
+  trailer: PdfDict;
 } {
   const xref = new Map<number, XrefEntry>();
   const objStmObjs: Array<number> = [];
+  const xrefStreams: Array<PdfStream> = [];
+  let trailer: PdfDict = new Map();
   let root: PdfRef | undefined;
   const lexer = new Lexer(buf);
   let prev2: { start: number; value: number } | undefined;
@@ -659,26 +684,44 @@ function bruteForceScan(
     const start = lexer.pos;
     const tok = lexer.nextToken();
     if (tok.kind === 'eof') break;
+    if (tok.kind === 'keyword' && tok.value === 'trailer') {
+      const dict = parseObject(new Lexer(buf, lexer.pos));
+      if (dict instanceof Map && dict.get('Root') instanceof PdfRef) trailer = dict;
+    }
     if (tok.kind === 'keyword' && tok.value === 'obj' && prev2 && prev1) {
       xref.set(prev2.value, { kind: 'uncompressed', offset: prev2.start });
-      const obj = parseIndirectObject(new Lexer(buf, prev2.start));
-      const value = obj?.value;
+      const at = new Lexer(buf, prev2.start);
+      const value = parseIndirectObject(at)?.value;
       const dict = value instanceof PdfStream ? value.dict : value;
+      if (value instanceof PdfStream) lexer.pos = streamEnd(buf, start, at.pos);
       if (dict instanceof Map) {
         const type = dict.get('Type');
         if (type instanceof PdfName && type.value === 'Catalog' && root === undefined) {
           root = new PdfRef(prev2.value, prev1.value);
         } else if (type instanceof PdfName && type.value === 'ObjStm') {
           objStmObjs.push(prev2.value);
+        } else if (type instanceof PdfName && type.value === 'XRef' && value instanceof PdfStream) {
+          xrefStreams.push(value);
+          if (dict.get('Root') instanceof PdfRef) trailer = dict;
         }
       }
     }
     prev2 = prev1;
     prev1 = tok.kind === 'num' ? { start, value: tok.value } : undefined;
   }
+  // document-kit: an encrypted object stream cannot be read yet, but a
+  // cross-reference stream never is encrypted and says what each one packs.
+  if (trailer.get('Encrypt') !== undefined) {
+    for (const stream of xrefStreams.reverse()) {
+      for (const [id, entry] of readXrefStream(stream, unknown, filters)?.xref ?? []) {
+        if (entry.kind === 'compressed' && !xref.has(id)) xref.set(id, entry);
+      }
+    }
+  }
   // Index each object stream's members as compressed entries (offsets win), and
   // recover the /Catalog from inside one if no top-level catalog was found.
-  for (const streamObj of objStmObjs) {
+  // document-kit: the last stream to hold an object wins, as the last offset does.
+  for (const streamObj of objStmObjs.reverse()) {
     const entry = xref.get(streamObj);
     if (!entry || entry.kind !== 'uncompressed') continue;
     const obj = parseIndirectObject(new Lexer(buf, entry.offset));
@@ -697,7 +740,20 @@ function bruteForceScan(
       }
     });
   }
-  return { xref, root };
+  const named = trailer.get('Root');
+  if (named instanceof PdfRef && xref.has(named.id)) root = named;
+  return { xref, root, trailer };
+}
+
+// Where to go on after a stream object: behind the `endobj` or `endstream` its
+// parser stopped at. A /Length that led it astray stops it elsewhere, and then
+// the next `endstream` in the file is taken.
+function streamEnd(buf: Uint8Array, start: number, parsed: number): number {
+  const endsWith = (word: string): boolean =>
+    [...word].every((c, i) => buf[parsed - word.length + i] === c.charCodeAt(0));
+  if (parsed > start && (endsWith('endobj') || endsWith('endstream'))) return parsed;
+  const end = new Lexer(buf, start).indexOfAscii('endstream', start);
+  return end < 0 ? buf.length : end;
 }
 
 // --- small helpers ----------------------------------------------------------

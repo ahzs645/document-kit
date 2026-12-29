@@ -20,6 +20,7 @@ export default defineConfig({
         layout: 'src/layout/index.ts',
         'pdf-preview': 'src/layout/pdfSource.ts',
         'pdf-attachments': 'src/layout/pdfAttachmentsEntry.ts',
+        'pdf-form': 'src/pdf-form/index.ts',
         template: 'src/template/index.ts',
         recipe: 'src/recipe/index.ts',
         diagrams: 'src/diagrams/index.ts',

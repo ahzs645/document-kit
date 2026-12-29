@@ -5,7 +5,7 @@
 //
 // Each case in tests/browser/cases/*.mjs is bundled on its own with Vite from
 // the built `dist/` (the specifiers `document-kit`, `document-kit/docx`, `document-kit/pptx`, `document-kit/html`,
-// `document-kit/layout`, `document-kit/template`, `document-kit/recipe`, `document-kit/ream` and `document-kit/xlsx` resolve
+// `document-kit/layout`, `document-kit/pdf-form`, `document-kit/template`, `document-kit/recipe`, `document-kit/ream` and `document-kit/xlsx` resolve
 // to dist/), served with `fonts/` from 127.0.0.1 on a free port, and run in a
 // fresh page. Every request that is not to that server is aborted, recorded,
 // and fails the run.
@@ -90,7 +90,7 @@ function findChromium() {
 
 // --- Bundling ----------------------------------------------------------------
 
-const ENTRIES = { '': 'index', '/docx': 'docx', '/html': 'html', '/layout': 'layout', '/pdf-preview': 'pdf-preview', '/pdf-attachments': 'pdf-attachments', '/template': 'template', '/recipe': 'recipe', '/ream': 'ream', '/xlsx': 'xlsx' };
+const ENTRIES = { '': 'index', '/docx': 'docx', '/html': 'html', '/layout': 'layout', '/pdf-preview': 'pdf-preview', '/pdf-attachments': 'pdf-attachments', '/pdf-form': 'pdf-form', '/template': 'template', '/recipe': 'recipe', '/ream': 'ream', '/xlsx': 'xlsx' };
 
 async function bundleCase(build, file) {
   const name = basename(file, '.mjs');

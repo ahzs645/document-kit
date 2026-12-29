@@ -26,6 +26,7 @@ and nothing that belongs to one of them.
 | `src/pptx` | Writes pages drawn as SVG as editable PowerPoint slides | `document-kit/pptx` |
 | `src/html` | Writes the block model as one print-styled HTML page, from the same theme and styles | `document-kit/html` |
 | `src/layout` | Word file to PDF (with files attached), page pictures (SVG) and HTML, with fonts passed in; reading a PDF's attachments | `document-kit/layout`, `document-kit/pdf-attachments` |
+| `src/pdf-form` | Reads a fillable PDF's fields; builds a Word document that looks like the form, with answers in place | `document-kit/pdf-form` |
 | `src/template` | Fills a Word template's tags from data | `document-kit/template` |
 | `src/recipe` | Reports from JSON components and recipes: compile, render, layering, own recipes, code components | `document-kit/recipe` |
 | `src/xlsx` | Builds Excel workbooks from data (on the engine's spreadsheet tree and xlsx writer) | `document-kit/xlsx` |
