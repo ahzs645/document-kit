@@ -211,7 +211,7 @@ over its artwork, a label, an address window. Every paragraph the blocks make ca
 
 - `x`, `y` are points from the top-left corner of the page, or of the margins with `relativeTo: 'margin'`; `width`
   points. `height` is a least height (`heightRule: 'atLeast'`, the default) or exact (`'exact'`, the content cut to
-  it); absent, the frame is as tall as its content.
+  it, in Word, the PDF and the page pictures alike); absent, the frame is as tall as its content.
 - `wrap`: `around` (default, Word's own; text flows beside it), `notBeside` (above and below only), `through` or
   `none` (the text takes no notice: for a cover whose flow is empty, or text that must not move). `space`: points
   kept between the frame and text flowing round it.

@@ -761,6 +761,11 @@ interface ShapeBlockLaidOut {
   readonly textLineGaps?: ReadonlyMap<number, number>;
   readonly textHeightPt: number;
   /**
+   * document-kit: §17.3.1.11 — a text frame of an exact height: what runs past
+   * its foot is cut off there (see `emitCutAtFoot`).
+   */
+  readonly cutAtFoot?: true;
+  /**
    * `wps:txbx @id` / `wps:linkedTxbx @seq` — the chain of boxes this one is
    * part of, and its place in it. What will not fit here is drawn in the next.
    */
@@ -2457,6 +2462,9 @@ function layoutFrameBlock(
     !exact && frame.heightPt !== undefined && frame.heightRule !== 'auto' ? frame.heightPt : 0;
   const build = (widthPt: number): LaidOutBlock => {
     const laid = raw(widthPt, exact);
+    // document-kit: a frame whose lines run down the page stacks them across
+    // its width, which the exact height says nothing about.
+    if (exact && laid.kind === 'shape' && !laid.vertical) return { ...laid, cutAtFoot: true };
     return laid.kind === 'shape' && atLeast > laid.heightPt ? raw(widthPt, true) : laid;
   };
   if (frame.widthPt !== undefined) return build(frame.widthPt);
@@ -4884,7 +4892,55 @@ function emitShapeItems(
       figId,
     );
   }
-  emitShapeText(sh, x, bottomYUp, sink, pageHeight, figId);
+  if (sh.cutAtFoot) emitCutAtFoot(sh, x, bottomYUp, sink, pageHeight, figId);
+  else emitShapeText(sh, x, bottomYUp, sink, pageHeight, figId);
+}
+
+/**
+ * document-kit: §17.3.1.11 `w:hRule="exact"` — the text of a frame that is
+ * exactly as tall as it says, cut off at the frame's foot as Word and
+ * LibreOffice cut it. Upstream let it run on over what stands below. Content
+ * that fits is placed as it always was; a frame that overflows is seen through
+ * a window that ends at its foot and reaches as far as its content on the
+ * other three sides, and a line wholly below the foot is left out, so its
+ * words are not found on a page that does not show them.
+ *
+ * A word too wide for the frame that the line breaker leaves whole (see
+ * MIN_SPLIT_CHARS) is cut at the frame's right edge too where there is room for
+ * one line alone: Word breaks the word there and cuts the rest with the line
+ * it goes to. A taller frame shows that rest, so there the word runs on.
+ */
+function emitCutAtFoot(
+  sh: ShapeBlockLaidOut,
+  x: number,
+  bottomYUp: number,
+  sink: Array<PageItem>,
+  pageHeight: number,
+  figId: number | undefined,
+): void {
+  const items: Array<PageItem> = [];
+  emitShapeText(sh, x, bottomYUp, items, pageHeight, figId);
+  const foot = pageHeight - bottomYUp;
+  const boxes = items.map(pageItemBounds);
+  const first = sh.textLines[0];
+  const side =
+    first && sh.heightPt < computeLineHeight(first, first.resolved) * 2
+      ? x + sh.widthPt
+      : Number.POSITIVE_INFINITY;
+  if (boxes.every((b) => b.y1 <= foot + 0.01 && b.x1 <= side + 0.01)) {
+    sink.push(...items);
+    return;
+  }
+  const left = Math.min(x, ...boxes.map((b) => b.x0));
+  const top = Math.min(foot - sh.heightPt, ...boxes.map((b) => b.y0));
+  const right = Math.min(side, Math.max(x + sh.widthPt, ...boxes.map((b) => b.x1)));
+  const window: PageWindow = {
+    x: pt(left),
+    y: pt(top),
+    width: pt(right - left),
+    height: pt(foot - top),
+  };
+  seenThrough(sink, window).push(...items.filter((_, i) => boxes[i]!.y0 < foot - 0.01));
 }
 
 /**
