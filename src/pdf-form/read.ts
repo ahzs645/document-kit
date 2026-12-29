@@ -78,7 +78,10 @@ export interface PdfFormListing {
   kind: PdfFormFieldKind | 'button' | 'signature'
   readOnly: boolean
   required: boolean
-  /** Where it is shown, page by page; empty for a field that is on no page. */
+  /**
+   * Where it is shown; empty for a field that is on no page. In the order the field lists its controls, which other
+   * tools count them by and which need not be the order on the page.
+   */
   places: PdfFormPlace[]
 }
 
@@ -140,7 +143,8 @@ export function readPdfForm(pdf: Uint8Array, options: ReadPdfFormOptions = {}): 
 
   const pages: PdfFormPage[] = []
   const fields: PdfFormField[] = []
-  const listed = listedFields(file)
+  const { listed, order } = listedFields(file)
+  const placed = new Map<PdfFormPlace, number>()
   file.pages().forEach((page, pageIndex) => {
     const shown = displayOf(page)
     pages.push({ width: shown.width, height: shown.height })
@@ -155,6 +159,7 @@ export function readPdfForm(pdf: Uint8Array, options: ReadPdfFormOptions = {}): 
       const { name, kind, readOnly, required } = listing
       const [x0, y0, x1, y1] = rectangle(file, widget)
       const place: PdfFormPlace = { page: pageIndex, rect: [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)] }
+      placed.set(place, order.get(widget) ?? order.size)
       const known = listed.get(name)
       if (known) known.places.push(place)
       else listed.set(name, { ...listing, places: [place] })
@@ -186,12 +191,19 @@ export function readPdfForm(pdf: Uint8Array, options: ReadPdfFormOptions = {}): 
       })
     }
   })
+  // One the form does not list stays where its page put it, after those it does.
+  const rank = (place: PdfFormPlace) => placed.get(place) ?? 0
+  for (const { places } of listed.values()) places.sort((a, b) => rank(a) - rank(b))
   return { pages, fields, listed: [...listed.values()] }
 }
 
-/** The form's own list (§12.7.2), by name: a node with a named kid is a group of fields, any other is a field. */
-function listedFields(file: PdfFile): Map<string, PdfFormListing> {
+/**
+ * The form's own list (§12.7.2), by name, and the place of each control in it. A node with a named kid is a group of
+ * fields; any other is a field, and its kids are its controls.
+ */
+function listedFields(file: PdfFile): { listed: Map<string, PdfFormListing>; order: Map<PdfDict, number> } {
   const listed = new Map<string, PdfFormListing>()
+  const order = new Map<PdfDict, number>()
   const seen = new Set<PdfValue>()
   const visit = (entries: PdfValue): void => {
     for (const entry of Array.isArray(entries) ? entries : []) {
@@ -205,13 +217,16 @@ function listedFields(file: PdfFile): Map<string, PdfFormListing> {
         visit(kids)
         continue
       }
+      for (const control of [node, ...(Array.isArray(kids) ? kids.map((kid) => file.resolve(kid)) : [])]) {
+        if (control instanceof Map && !order.has(control)) order.set(control, order.size)
+      }
       const listing = listingOf(file, node)
       if (listing && !listed.has(listing.name)) listed.set(listing.name, listing)
     }
   }
   const form = file.get(file.catalog, 'AcroForm')
   if (form instanceof Map) visit(file.get(form, 'Fields'))
-  return listed
+  return { listed, order }
 }
 
 const isNamed = (file: PdfFile, node: PdfValue): boolean => node instanceof Map && textOf(file.get(node, 'T')) !== undefined

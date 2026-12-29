@@ -200,6 +200,15 @@ describe('the form\'s own list of fields', () => {
     expect(form.listed.map((f) => [f.name, f.places.map((p) => p.id)])).toEqual([['address.city', ['0:0', '0:1']]])
   })
 
+  it('gives a field\'s controls in the field\'s order, not the page\'s', () => {
+    const button = (on: string) => `<< /Subtype /Widget /Parent ${first} /Rect [0 0 9 9] ${states(on)} >>`
+    const form = readPdfForm(
+      formPdf([{ widgets: [third, second] }], [`<< /FT /Btn /Ff 32768 /T (size) /Kids [${second} ${third}] >>`, button('Small'), button('Large')], `/Fields [${first}]`),
+    )
+    expect(form.fields.map((f) => f.onValue)).toEqual(['Large', 'Small'])
+    expect(form.listed[0]!.places.map((p) => p.id)).toEqual(['0:1', '0:0'])
+  })
+
   it('gives a box before the page\'s turn and crop', () => {
     const page = '/MediaBox [0 0 612 792] /CropBox [50 100 562 692] /Rotate 90'
     expect(readPdfForm(formPdf([{ widgets: ['/FT /Tx /T (a) /Rect [100 200 150 220]'], page }])).listed[0]!.places[0]!.rect).toEqual([100, 200, 150, 220])

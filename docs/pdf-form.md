@@ -42,7 +42,7 @@ form's own order, which need not be the order on the page:
 |---|---|
 | `name`, `readOnly`, `required` | As in `fields` |
 | `kind` | One of the kinds above, `button` (one to press) or `signature` |
-| `places` | Each control: its `page`, its `rect` (left, bottom, right, top in the page's own coordinates, before turn and crop), and the `id` it has in `fields`. Empty for a field on no page |
+| `places` | Each control: its `page`, its `rect` (left, bottom, right, top in the page's own coordinates, before turn and crop), and the `id` it has in `fields`. In the order the field lists them, by which other tools count them. Empty for a field on no page |
 
 ## The Word document
 
