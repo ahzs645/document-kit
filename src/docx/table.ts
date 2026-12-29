@@ -16,6 +16,7 @@ import {
 import { tableGrid, type PlacedCell } from '../model/index'
 import type { Align, RowRole, TableBlock, TableCell, TextStyle, ThemeText, VerticalAlign } from '../model/types'
 import type { WriterContext } from './context'
+import { bookmarked } from './bookmarks'
 import { blankChildren, inlineChildren } from './inline'
 import { alignment, captionParagraph, compact, gapParagraph, styledParagraph, TABLE_STYLE_ID } from './paragraphs'
 import { border, hex, lineMultiple, lineSpacing, twips } from './units'
@@ -188,6 +189,8 @@ export function writeTable(
       const cellAlign = cell.align ?? style.align ?? (rowRole === 'body' ? table.columnAlign?.[at] : undefined)
       const base: TextStyle = { ...(size === undefined ? {} : { size }), ...style.text, ...(cell.text ?? {}) }
       let children: Array<Paragraph | Table>
+      if (cell.bookmark !== undefined && (rowRole === 'spacer' || cell.blocks?.length))
+        throw new Error('Only a text cell can have its own bookmark')
       if (rowRole === 'spacer') {
         children = [gapParagraph(1)]
       } else if (cell.blocks?.length) {
@@ -212,7 +215,7 @@ export function writeTable(
                   : typeof table.line === 'number' && autoLineTables.has(table)
                     ? { line: lineMultiple(table.line), lineRule: LineRuleType.AUTO }
                     : lineSpacing(table.line, context.theme.table.line ?? 1),
-              children: runs,
+              children: bookmarked(cell.bookmark, runs, context),
             }),
           ),
         ]

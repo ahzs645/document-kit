@@ -184,7 +184,7 @@ function writeList(block: ListBlock, context: WriterContext, breakBefore: boolea
             numbering: { reference, level: Math.min(level, 8), instance },
             pageBreakBefore: (breakBefore && out.length === 0) || undefined,
             frame: context.frame,
-            children: inlineChildren(item.content, context, compact({ source: block.source })),
+            children: bookmarked(item.bookmark, inlineChildren(item.content, context, compact({ source: block.source })), context),
           }),
         ),
       )

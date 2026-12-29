@@ -329,6 +329,8 @@ export interface ParagraphBlock extends BlockBase {
 }
 
 export interface ListItem {
+  /** Word bookmark around the item text. */
+  bookmark?: string
   content: RichText
   /** Items under this one, one level deeper. */
   items?: readonly (ListItem | RichText)[]
@@ -383,6 +385,8 @@ export interface FieldsBlock extends BlockBase {
  * HTML: a cell spanning two rows appears once, in the upper row.
  */
 export interface TableCell {
+  /** Word bookmark around plain cell content. Use paragraph bookmarks inside a block cell. */
+  bookmark?: string
   /** The cell's text. Null prints an empty cell (or the theme's blank rule) and is listed as still to complete. */
   content?: RichText | null
   /** Blocks in the cell instead of text: paragraphs, lists, figures, a nested table. */

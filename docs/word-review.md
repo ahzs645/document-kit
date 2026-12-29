@@ -71,3 +71,36 @@ dependencies inside, for an application that does not take the whole repository.
 - Text boxes are named in `losses`; changes inside them are not tracked one by one.
 - Checked with files built to Word's own structures and files saved by LibreOffice.
 - Old `.doc` files and files with a password are refused with a reason.
+
+## Return text changes to a report
+
+Keep the source outside the Word file. Use a stable key per editable paragraph, including
+a heading, a list item or a plain table cell. Save the same source with the generated master.
+
+```ts
+import { reportField } from 'document-kit'
+import { writeDocx } from 'document-kit/docx'
+import { readReportEdits } from 'document-kit/word-review'
+
+const fields = [{ key: 'heading', value: 'Results' }, { key: 'visits', value: '42' }]
+const bytes = await writeDocx({ sections: [{ body: [
+  { type: 'heading', level: 1, ...reportField(fields[0]!) },
+  { type: 'table', rows: [{ cells: [reportField(fields[1]!)] }] }
+] }] })
+// Supply the bytes saved by the reviewer here.
+const changes = readReportEdits(bytes, fields, { strict: true })
+```
+
+The result lists changed fields as `{ key, before, after }`. Review the changes, apply them to
+a copy of the source and generate another master. A bookmark binds one entire paragraph.
+A cell with several paragraphs needs a separate binding on each paragraph. The original
+key and text determine the bookmark. Keep the corresponding source version. Checksums
+detect accidental mismatches and provide no authentication.
+
+The reader rejects missing, repeated, unknown and split bindings. Strict mode additionally
+checks field order and rejects unbound paragraphs with text or objects in the body. Resolve
+tracked changes before import, or explicitly choose `revisions: 'original'` or
+`revisions: 'accepted'` for tracked text. Changes to paragraph breaks or tracked table rows
+in bound fields require review. This operation brings back plain text only. It does not
+apply comments, links, formatting, images, page furniture, layout or structural changes.
+Use `readWordReview` for a review of those changes and the reader's limitations.

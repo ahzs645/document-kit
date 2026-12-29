@@ -81,3 +81,4 @@ export {
   type NamedFont,
 } from './fonts'
 export { reportSections, fitReportTable, fitReportTables, type PageMaster, type ReportPart, type ReportTableOptions } from './report'
+export { reportBookmark, reportField, type ReportField } from './reportFields'
