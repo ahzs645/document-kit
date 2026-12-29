@@ -48,12 +48,40 @@ export interface PdfFormDocument {
   issues: PdfFormIssue[]
 }
 
+const FONT = 'Arial'
 /** Text starts this far in from a field's left and right edges, points. */
 const INSET = 1.1
 /** Nothing smaller than this can be clicked or read, points. */
 const LEAST_TEXT_BOX = 6
 const LEAST_TICK_BOX = 4
 const OUTLINE = { style: 'single', width: 0.25, color: '9CC3FF', space: 0 } as const
+
+/** What the Word document needs of a form: its pages and its fields. */
+export type PdfFormLayout = Pick<PdfForm, 'pages' | 'fields'>
+
+/**
+ * Find the answers that would not be in the Word document as given, or not be readable there, without making it: to warn
+ * while a form is being filled in. {@link pdfFormDocument} finds the same ones.
+ */
+export function pdfFormIssues(
+  form: PdfFormLayout,
+  answers: Readonly<Record<string, PdfFormAnswer | null | undefined>>,
+  options: Pick<PdfFormDocumentOptions, 'font'> = {},
+): PdfFormIssue[] {
+  const issues: PdfFormIssue[] = []
+  const font = options.font ?? FONT
+  const ids = new Set(form.fields.map((field) => field.id))
+  for (const [id, answer] of Object.entries(answers)) {
+    if (!ids.has(id) && !isBlank(answer)) issues.push({ kind: 'unknownField', id, message: `The form has no field "${id}": its answer is left out.` })
+  }
+  for (const field of [...form.fields].sort((a, b) => a.page - b.page)) {
+    const answer = answers[field.id]
+    if (isBlank(answer)) continue
+    if (field.hidden) issues.push({ kind: 'hidden', id: field.id, name: field.name, message: `"${field.name}" is not shown on the form: its answer is left out.` })
+    else if (!isButton(field) && typeof answer === 'string') issues.push(...misfits(field, textBox(field, answer, font)))
+  }
+  return issues
+}
 
 /**
  * Build the Word overlay of a PDF form.
@@ -64,7 +92,7 @@ const OUTLINE = { style: 'single', width: 0.25, color: '9CC3FF', space: 0 } as c
  * @param answers  By field id. A field without one gets an empty frame to type in; an unticked box gets none.
  */
 export function pdfFormDocument(
-  form: PdfForm,
+  form: PdfFormLayout,
   pictures: readonly (ImageData | null)[],
   answers: Readonly<Record<string, PdfFormAnswer | null | undefined>> = {},
   options: PdfFormDocumentOptions = {},
@@ -72,25 +100,16 @@ export function pdfFormDocument(
   if (pictures.length !== form.pages.length) {
     throw new Error(`document-kit: the form has ${form.pages.length} pages and ${pictures.length} page pictures were given`)
   }
-  const settings = { font: options.font ?? 'Arial', tick: options.tick ?? 'X', outline: options.outline ?? false }
-  const issues: PdfFormIssue[] = []
-  const ids = new Set(form.fields.map((field) => field.id))
-  for (const [id, answer] of Object.entries(answers)) {
-    if (!ids.has(id) && !isBlank(answer)) issues.push({ kind: 'unknownField', id, message: `The form has no field "${id}": its answer is left out.` })
-  }
-
+  const settings = { font: options.font ?? FONT, tick: options.tick ?? 'X', outline: options.outline ?? false }
   const sections = form.pages.map((page, index): Section => {
     const body: Block[] = []
     const picture = pictures[index]
     if (picture) body.push(floatingImage(picture, 'page', { alt: '' }))
     for (const field of form.fields) {
       if (field.page !== index) continue
+      if (field.hidden) continue
       const answer = answers[field.id]
-      if (field.hidden) {
-        if (!isBlank(answer)) issues.push({ kind: 'hidden', id: field.id, name: field.name, message: `"${field.name}" is not shown on the form: its answer is left out.` })
-        continue
-      }
-      const block = isButton(field) ? tickFrame(field, answer, settings) : textFrame(field, answer, settings, issues)
+      const block = isButton(field) ? tickFrame(field, answer, settings) : textFrame(field, answer, settings)
       if (block) body.push(block)
     }
     // The page's own text, empty: without it the page would hold nothing but frames.
@@ -105,7 +124,10 @@ export function pdfFormDocument(
       footer: [],
     })
   })
-  return { document: document(sections, options.title ? { metadata: { title: options.title } } : {}), issues }
+  return {
+    document: document(sections, options.title ? { metadata: { title: options.title } } : {}),
+    issues: pdfFormIssues(form, answers, settings),
+  }
 }
 
 type Settings = Required<Pick<PdfFormDocumentOptions, 'font' | 'tick' | 'outline'>>
@@ -133,15 +155,9 @@ function tickFrame(field: PdfFormField, answer: PdfFormAnswer | null | undefined
   )
 }
 
-function textFrame(field: PdfFormField, answer: PdfFormAnswer | null | undefined, settings: Settings, issues: PdfFormIssue[]): Block {
+function textFrame(field: PdfFormField, answer: PdfFormAnswer | null | undefined, settings: Settings): Block {
   if (answer === true) throw new Error(`document-kit: "${field.name}" (${field.id}) is a ${field.kind} field: its answer is text, not true`)
-  const multiline = field.multiline === true
-  const width = Math.max(field.width - INSET * 2, LEAST_TEXT_BOX)
-  const height = Math.max(field.height, LEAST_TEXT_BOX)
-  const style: TextStyle = { font: settings.font, size: between(Math.round(field.height * 0.72), 7, 11) }
-  // A one-line field has no lines to break: a second one would be cut off with the box.
-  const content = typeof answer === 'string' && !multiline ? answer.replace(/\s*[\r\n]+\s*/g, ' ') : richText(answer)
-  if (typeof content === 'string') checkFit(field, content, { width, height, multiline, style }, issues)
+  const { content, width, height, multiline, style } = textBox(field, answer, settings.font)
   return frame(
     [
       paragraph(content, {
@@ -156,39 +172,57 @@ function textFrame(field: PdfFormField, answer: PdfFormAnswer | null | undefined
   )
 }
 
-const richText = (answer: PdfFormAnswer | null | undefined): RichText => (isRichText(answer) ? answer : '')
-const outlined = (settings: Settings) => (settings.outline ? { borders: { top: OUTLINE, bottom: OUTLINE, left: OUTLINE, right: OUTLINE } } : {})
-
-/* ------------------------------------------------------------------ does it fit */
-
-interface Box {
+interface TextBox {
+  content: RichText
   width: number
   height: number
   multiline: boolean
   style: TextStyle
 }
 
-function checkFit(field: PdfFormField, answer: string, box: Box, issues: PdfFormIssue[]): void {
+/** A field's answer, and the box and size of type it is set in. */
+function textBox(field: PdfFormField, answer: PdfFormAnswer | null | undefined, font: string): TextBox {
+  const multiline = field.multiline === true
+  return {
+    // A one-line field has no lines to break: a second one would be cut off with the box.
+    content: typeof answer === 'string' && !multiline ? answer.replace(/\s*[\r\n]+\s*/g, ' ') : richText(answer),
+    width: Math.max(field.width - INSET * 2, LEAST_TEXT_BOX),
+    height: Math.max(field.height, LEAST_TEXT_BOX),
+    multiline,
+    style: { font, size: between(Math.round(field.height * 0.72), 7, 11) },
+  }
+}
+
+const richText = (answer: PdfFormAnswer | null | undefined): RichText => (isRichText(answer) ? answer : '')
+const outlined = (settings: Settings) => (settings.outline ? { borders: { top: OUTLINE, bottom: OUTLINE, left: OUTLINE, right: OUTLINE } } : {})
+
+/* ------------------------------------------------------------------ does it fit */
+
+function misfits(field: PdfFormField, box: TextBox): PdfFormIssue[] {
+  if (typeof box.content !== 'string') return []
+  const issues: PdfFormIssue[] = []
   const given = { id: field.id, name: field.name }
-  const length = [...answer].length
+  const length = [...box.content].length
   if (field.maxLength !== undefined && length > field.maxLength) {
     issues.push({ kind: 'tooLong', ...given, message: `"${field.name}" takes ${field.maxLength} characters and its answer has ${length}.` })
   }
-  const lines = linesNeeded(answer, box)
-  if (lines === undefined) return
+  const lines = linesNeeded(box.content, box)
+  if (lines === undefined) return issues
   const fits = box.multiline ? lines * (box.style.size ?? 0) * 1.15 <= box.height + 0.5 : lines <= 1
-  if (fits) return
-  issues.push({
-    kind: 'overflow',
-    ...given,
-    message: box.multiline
-      ? `The answer to "${field.name}" is longer than its box and may run over what is below it.`
-      : `The answer to "${field.name}" is longer than its box and may be cut off.`,
-  })
+  if (!fits) {
+    issues.push({
+      kind: 'overflow',
+      ...given,
+      message: box.multiline
+        ? `The answer to "${field.name}" is longer than its box and may run over what is below it.`
+        : `The answer to "${field.name}" is longer than its box and may be cut off.`,
+    })
+  }
+  return issues
 }
 
 /** How many lines the text takes in the box, or undefined for a font whose widths are not known here. */
-function linesNeeded(text: string, box: Box): number | undefined {
+function linesNeeded(text: string, box: TextBox): number | undefined {
   const face = standardFace(box.style.font ?? '')
   if (!face) return undefined
   const size = box.style.size ?? 0

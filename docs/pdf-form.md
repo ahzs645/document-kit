@@ -16,7 +16,8 @@ const docx = await writeDocx(document)
 
 ## Reading
 
-`readPdfForm` gives `pages` (each page's size as shown) and `fields`, page by page in the order each page lists them.
+`readPdfForm` gives `pages` (each page's size as shown), `fields`, page by page in the order each page lists them, and
+`listed`, the form's own list of its fields.
 
 | Field | What it holds |
 |---|---|
@@ -28,11 +29,20 @@ const docx = await writeDocx(document)
 | `hidden` | The PDF does not show it |
 | `multiline`, `comb`, `maxLength`, `align`, `value` | Text fields |
 | `onValue`, `checked` | Check boxes and radio buttons: what the button stands for, and whether it is on. `/Opt` values are used where the field has them. `onValue` is absent when the PDF does not say |
-| `options`, `selected` | Dropdowns: `{ value, label }` choices, and the values chosen |
+| `options`, `selected`, `multiple` | Dropdowns: `{ value, label }` choices, the values chosen, and whether a list box takes several |
 
-Push buttons and signature fields are left out. A form made only of XFA (Adobe LiveCycle) has no such fields, and
+Push buttons and signature fields are not in `fields`. A form made only of XFA (Adobe LiveCycle) has no such fields, and
 reads as a PDF without any. Bytes that are no PDF stop it with an error; a password that does not open the file throws
 `WrongPasswordError`.
+
+`listed` is for an application that takes the form apart rather than filling it in. It has each field name once, in the
+form's own order, which need not be the order on the page:
+
+| Listing | What it holds |
+|---|---|
+| `name`, `readOnly`, `required` | As in `fields` |
+| `kind` | One of the kinds above, `button` (one to press) or `signature` |
+| `places` | Each control: its `page`, its `rect` (left, bottom, right, top in the page's own coordinates, before turn and crop), and the `id` it has in `fields`. Empty for a field on no page |
 
 ## The Word document
 
@@ -50,6 +60,8 @@ document: `document-kit/docx` writes it, and `document-kit/layout` turns that in
 ## Issues
 
 An answer that is cut off looks like a complete one, so check `issues` and show them before the file is used.
+`pdfFormIssues(form, answers, { font })` finds the same ones without making the document, to warn while a form is being
+filled in.
 
 | Kind | Meaning |
 |---|---|

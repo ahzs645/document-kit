@@ -27,7 +27,7 @@ export interface SamplePage {
 export function formPdf(pages: readonly SamplePage[], extra: readonly string[] = [], acroForm = ''): Uint8Array {
   const kids = pages.map((_, i) => `${3 + i} 0 R`).join(' ')
   return pdfOf([
-    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] ${acroForm} >> >>`,
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << ${acroForm.includes('/Fields') ? '' : '/Fields [] '}${acroForm} >> >>`,
     `<< /Type /Pages /Count ${pages.length} /Kids [${kids}] >>`,
     ...pages.map(
       ({ widgets, page = '/MediaBox [0 0 612 792]' }) =>

@@ -66,6 +66,33 @@ export interface PdfFormField {
   options?: PdfFormOption[]
   /** Dropdown: the `value` of each choice made in the PDF. */
   selected?: string[]
+  /** Dropdown: a list box that takes several choices. */
+  multiple?: boolean
+}
+
+/** One name in the form's own list of fields, whatever its kind and wherever it is shown. */
+export interface PdfFormListing {
+  /** The field's full name. Each name is listed once. */
+  name: string
+  /** `button` is one to press (print, clear); `signature` a digital signature's place. Neither is in {@link PdfForm.fields}. */
+  kind: PdfFormFieldKind | 'button' | 'signature'
+  readOnly: boolean
+  required: boolean
+  /** Where it is shown, page by page; empty for a field that is on no page. */
+  places: PdfFormPlace[]
+}
+
+/** One control of a listed field, as the PDF itself places it. */
+export interface PdfFormPlace {
+  /** The page it is on, from 0. */
+  page: number
+  /**
+   * Its box as left, bottom, right, top in the page's own coordinates: from the bottom left, before the page's turn and
+   * crop. Use it with other tools that read the PDF; a {@link PdfFormField} has the box as the page is shown.
+   */
+  rect: [number, number, number, number]
+  /** The {@link PdfFormField.id} of this control; absent for a button to press and a signature. */
+  id?: string
 }
 
 /** A page's size in points as it is shown, its turn applied. */
@@ -78,6 +105,8 @@ export interface PdfForm {
   pages: PdfFormPage[]
   /** Page by page, in the order each page lists them. Push buttons and signature fields are left out. */
   fields: PdfFormField[]
+  /** Every field the form names, in the form's own order; then any a page shows that the form does not list. */
+  listed: PdfFormListing[]
 }
 
 export interface ReadPdfFormOptions {
@@ -91,6 +120,8 @@ const REQUIRED = 1 << 1
 const MULTILINE = 1 << 12
 const RADIO = 1 << 15
 const PUSH_BUTTON = 1 << 16
+const COMBO = 1 << 17
+const MULTI_SELECT = 1 << 21
 const COMB = 1 << 24
 const HIDDEN = 1 << 1
 const NO_VIEW = 1 << 5
@@ -109,6 +140,7 @@ export function readPdfForm(pdf: Uint8Array, options: ReadPdfFormOptions = {}): 
 
   const pages: PdfFormPage[] = []
   const fields: PdfFormField[] = []
+  const listed = listedFields(file)
   file.pages().forEach((page, pageIndex) => {
     const shown = displayOf(page)
     pages.push({ width: shown.width, height: shown.height })
@@ -118,10 +150,17 @@ export function readPdfForm(pdf: Uint8Array, options: ReadPdfFormOptions = {}): 
     for (const entry of annotations) {
       const widget = file.resolve(entry)
       if (!(widget instanceof Map) || nameOf(file.get(widget, 'Subtype')) !== 'Widget') continue
-      const flags = numberOf(inherited(file, widget, 'Ff')) ?? 0
-      const kind = kindOf(nameOf(inherited(file, widget, 'FT')), flags)
-      if (!kind) continue
+      const listing = listingOf(file, widget)
+      if (!listing) continue
+      const { name, kind, readOnly, required } = listing
       const [x0, y0, x1, y1] = rectangle(file, widget)
+      const place: PdfFormPlace = { page: pageIndex, rect: [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)] }
+      const known = listed.get(name)
+      if (known) known.places.push(place)
+      else listed.set(name, { ...listing, places: [place] })
+      if (kind === 'button' || kind === 'signature') continue
+      const flags = flagsOf(file, widget)
+      place.id = `${pageIndex}:${index++}`
       const a = shown.place(x0, y0)
       const b = shown.place(x1, y1)
       const width = Math.abs(a.x - b.x)
@@ -129,32 +168,70 @@ export function readPdfForm(pdf: Uint8Array, options: ReadPdfFormOptions = {}): 
       const annotationFlags = numberOf(file.get(widget, 'F')) ?? 0
       const label = textOf(inherited(file, widget, 'TU'))
       fields.push({
-        id: `${pageIndex}:${index++}`,
+        id: place.id,
         page: pageIndex,
-        name: fullName(file, widget),
+        name,
         kind,
         x: Math.min(a.x, b.x),
         y: shown.height - Math.max(a.y, b.y),
         width,
         height,
-        readOnly: (flags & READ_ONLY) !== 0,
-        required: (flags & REQUIRED) !== 0,
+        readOnly,
+        required,
         hidden: (annotationFlags & (HIDDEN | NO_VIEW)) !== 0 || width === 0 || height === 0,
         ...(label ? { label } : {}),
         ...(kind === 'text' ? textParts(file, widget, flags) : {}),
         ...(kind === 'checkbox' || kind === 'radio' ? buttonParts(file, widget, entry, kind) : {}),
-        ...(kind === 'dropdown' ? choiceParts(file, widget) : {}),
+        ...(kind === 'dropdown' ? choiceParts(file, widget, flags) : {}),
       })
     }
   })
-  return { pages, fields }
+  return { pages, fields, listed: [...listed.values()] }
 }
 
-function kindOf(type: string | undefined, flags: number): PdfFormFieldKind | undefined {
+/** The form's own list (§12.7.2), by name: a node with a named kid is a group of fields, any other is a field. */
+function listedFields(file: PdfFile): Map<string, PdfFormListing> {
+  const listed = new Map<string, PdfFormListing>()
+  const seen = new Set<PdfValue>()
+  const visit = (entries: PdfValue): void => {
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      const node = file.resolve(entry)
+      // A broken file can list a group inside itself.
+      if (!(node instanceof Map) || seen.has(node)) continue
+      seen.add(node)
+      const kids = file.get(node, 'Kids')
+      const isGroup = Array.isArray(kids) && kids.some((kid) => isNamed(file, file.resolve(kid)))
+      if (isGroup) {
+        visit(kids)
+        continue
+      }
+      const listing = listingOf(file, node)
+      if (listing && !listed.has(listing.name)) listed.set(listing.name, listing)
+    }
+  }
+  const form = file.get(file.catalog, 'AcroForm')
+  if (form instanceof Map) visit(file.get(form, 'Fields'))
+  return listed
+}
+
+const isNamed = (file: PdfFile, node: PdfValue): boolean => node instanceof Map && textOf(file.get(node, 'T')) !== undefined
+
+function listingOf(file: PdfFile, node: PdfDict): PdfFormListing | undefined {
+  const flags = flagsOf(file, node)
+  const kind = kindOf(nameOf(inherited(file, node, 'FT')), flags)
+  if (!kind) return undefined
+  return { name: fullName(file, node), kind, readOnly: (flags & READ_ONLY) !== 0, required: (flags & REQUIRED) !== 0, places: [] }
+}
+
+const flagsOf = (file: PdfFile, node: PdfDict): number => numberOf(inherited(file, node, 'Ff')) ?? 0
+
+function kindOf(type: string | undefined, flags: number): PdfFormListing['kind'] | undefined {
   if (type === 'Tx') return 'text'
   if (type === 'Ch') return 'dropdown'
-  if (type === 'Btn' && !(flags & PUSH_BUTTON)) return flags & RADIO ? 'radio' : 'checkbox'
-  return undefined
+  if (type === 'Sig') return 'signature'
+  if (type !== 'Btn') return undefined
+  if (flags & PUSH_BUTTON) return 'button'
+  return flags & RADIO ? 'radio' : 'checkbox'
 }
 
 function textParts(file: PdfFile, widget: PdfDict, flags: number): Partial<PdfFormField> {
@@ -170,7 +247,7 @@ function textParts(file: PdfFile, widget: PdfDict, flags: number): Partial<PdfFo
   }
 }
 
-function choiceParts(file: PdfFile, widget: PdfDict): Partial<PdfFormField> {
+function choiceParts(file: PdfFile, widget: PdfDict, flags: number): Partial<PdfFormField> {
   const listed = inherited(file, widget, 'Opt')
   const options: PdfFormOption[] = []
   for (const entry of Array.isArray(listed) ? listed : []) {
@@ -185,7 +262,12 @@ function choiceParts(file: PdfFile, widget: PdfDict): Partial<PdfFormField> {
   const selected = made
     .map((value) => textOf(file.resolve(value)))
     .filter((v): v is string => v !== undefined && v !== '')
-  return { align: alignOf(file, widget), options, ...(selected.length > 0 ? { selected } : {}) }
+  return {
+    align: alignOf(file, widget),
+    options,
+    ...(selected.length > 0 ? { selected } : {}),
+    ...(flags & MULTI_SELECT && !(flags & COMBO) ? { multiple: true } : {}),
+  }
 }
 
 /**

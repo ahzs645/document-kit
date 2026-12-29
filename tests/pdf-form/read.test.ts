@@ -158,3 +158,55 @@ describe('files that are not forms, or are broken', () => {
     expect(readPdfForm(lost, { password: 'made-up' }).pages).toHaveLength(1)
   })
 })
+
+describe('the form\'s own list of fields', () => {
+  const [first, second, third] = [ref(1, 0), ref(1, 1), ref(1, 2)]
+
+  it('keeps the form\'s order, and lists buttons to press, signatures and fields on no page', () => {
+    const form = readPdfForm(
+      formPdf(
+        [{ widgets: ['/FT /Tx /T (loose) /Rect [0 0 9 9]', third, second, first] }],
+        [
+          '<< /Subtype /Widget /FT /Sig /T (signed) /Rect [30 40 10 20] >>',
+          '<< /Subtype /Widget /FT /Btn /Ff 65536 /T (print) /Rect [0 0 9 9] >>',
+          '<< /Subtype /Widget /FT /Tx /Ff 2 /T (name) /Rect [1 2 3 4] >>',
+          '<< /FT /Tx /Ff 1 /T (total) >>',
+        ],
+        `/Fields [${first} ${second} ${third} ${ref(1, 3)}]`,
+      ),
+    )
+    expect(form.fields.map((f) => [f.id, f.name])).toEqual([['0:0', 'loose'], ['0:1', 'name']])
+    expect(form.listed).toEqual([
+      { name: 'signed', kind: 'signature', readOnly: false, required: false, places: [{ page: 0, rect: [10, 20, 30, 40] }] },
+      { name: 'print', kind: 'button', readOnly: false, required: false, places: [{ page: 0, rect: [0, 0, 9, 9] }] },
+      { name: 'name', kind: 'text', readOnly: false, required: true, places: [{ page: 0, rect: [1, 2, 3, 4], id: '0:1' }] },
+      { name: 'total', kind: 'text', readOnly: true, required: false, places: [] },
+      { name: 'loose', kind: 'text', readOnly: false, required: false, places: [{ page: 0, rect: [0, 0, 9, 9], id: '0:0' }] },
+    ])
+  })
+
+  it('lists a group\'s fields by full name, one name once, and stops at a group inside itself', () => {
+    const form = readPdfForm(
+      formPdf(
+        [{ widgets: [second, third] }],
+        [
+          `<< /T (address) /FT /Tx /Kids [${second} ${third} ${first}] >>`,
+          `<< /Subtype /Widget /T (city) /Parent ${first} /Rect [0 0 9 9] >>`,
+          `<< /Subtype /Widget /T (city) /Parent ${first} /Rect [0 0 9 9] >>`,
+        ],
+        `/Fields [${first}]`,
+      ),
+    )
+    expect(form.listed.map((f) => [f.name, f.places.map((p) => p.id)])).toEqual([['address.city', ['0:0', '0:1']]])
+  })
+
+  it('gives a box before the page\'s turn and crop', () => {
+    const page = '/MediaBox [0 0 612 792] /CropBox [50 100 562 692] /Rotate 90'
+    expect(readPdfForm(formPdf([{ widgets: ['/FT /Tx /T (a) /Rect [100 200 150 220]'], page }])).listed[0]!.places[0]!.rect).toEqual([100, 200, 150, 220])
+  })
+
+  it('tells a list box that takes several choices', () => {
+    const multiple = (flags: number) => only(`/FT /Ch /Ff ${flags} /T (a) /Rect [0 0 9 9] /Opt [(x)]`).multiple
+    expect([0, 1 << 21, (1 << 21) | (1 << 17)].map(multiple)).toEqual([undefined, true, undefined])
+  })
+})

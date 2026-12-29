@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { writeDocx } from '../../src/docx'
 import { createFontProvider, layoutDocx } from '../../src/layout'
 import { text, type ImageData } from '../../src/model'
-import { pdfFormDocument, readPdfForm, type PdfFormAnswer, type PdfFormDocumentOptions } from '../../src/pdf-form'
+import { pdfFormDocument, pdfFormIssues, readPdfForm, type PdfFormAnswer, type PdfFormDocumentOptions } from '../../src/pdf-form'
 import { makePng, readPackage } from '../docx/helpers'
 import { diskLoader } from '../layout/sample'
 import { formPdf, states } from './sample'
@@ -83,6 +83,12 @@ describe('what does not go in as given', () => {
     expect(kinds({ '0:1': '1234567' })).toEqual([['tooLong', '0:1']])
     expect(kinds({ '0:2': 'Several words of a made-up note. '.repeat(12) })).toEqual([['overflow', '0:2']])
     expect(kinds({ '0:0': 'W'.repeat(60) })).toEqual([['overflow', '0:0']])
+  })
+
+  it('finds the same without making the document', () => {
+    const answers = { '7:0': 'Nowhere', '0:5': 'Kept back', '0:0': 'W'.repeat(60), '0:1': '1234567', '0:2': 'A short note.', '0:3': true }
+    expect(pdfFormIssues(form, answers)).toEqual(make(answers).issues)
+    expect(pdfFormIssues(form, answers).map((i) => i.id)).toEqual(['7:0', '0:0', '0:1', '0:5'])
   })
 
   it('leaves out an answer to a field that is hidden or not there, and says so', async () => {
