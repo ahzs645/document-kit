@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { readPdfForm, WrongPasswordError } from '../../src/pdf-form'
 import { Ream } from '../../src/ream/core/converter/ream'
 import { fontFile, sampleDocx } from '../layout/sample'
-import { formPdf, ref, states } from './sample'
+import { formPdf, pdfOf, ref, states } from './sample'
 
 const only = (widget: string, page?: string) => readPdfForm(formPdf([{ widgets: [widget], ...(page ? { page } : {}) }])).fields[0]!
 
@@ -121,5 +121,40 @@ describe('files that are not forms, or are broken', () => {
   it('reads a file whose cross-reference table is wrong', () => {
     const good = new TextDecoder().decode(formPdf([{ widgets: ['/FT /Tx /T (a) /Rect [0 0 9 9]'] }]))
     expect(readPdfForm(new TextEncoder().encode(good.replace(/startxref\n\d+/, 'startxref\n7'))).fields).toHaveLength(1)
+  })
+
+  it('finds every field of such a file behind data that looks like the start of a text', () => {
+    const data = '(((( << <a ( [ 9 0 obj (('
+    const picture = (length: number) => `<< /Length ${length} >>\nstream\n${data}\nendstream`
+    const pdf = pdfOf([
+      '<< /Type /Catalog /Pages 3 0 R >>',
+      picture(data.length),
+      '<< /Type /Pages /Count 1 /Kids [5 0 R] >>',
+      picture(data.length),
+      '<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 100] /Annots [6 0 R 8 0 R] >>',
+      '<< /Subtype /Widget /FT /Tx /T (first) /Rect [0 0 9 9] >>',
+      picture(5), // a length that stops short of the data's end
+      '<< /Subtype /Widget /FT /Tx /T (second) /Rect [0 0 9 9] >>',
+    ])
+    const lost = new TextEncoder().encode(new TextDecoder().decode(pdf).replace(/startxref\n\d+/, 'startxref\n99999999'))
+    const form = readPdfForm(lost)
+    expect(form.pages).toEqual([{ width: 200, height: 100 }])
+    expect(form.fields.map((f) => f.name)).toEqual(['first', 'second'])
+  })
+
+  it('reads a file whose table points a few bytes wide of its objects', () => {
+    const good = new TextDecoder().decode(formPdf([{ widgets: ['/FT /Tx /T (a) /Rect [0 0 9 9]', ref(1, 0)] }], ['<< /Subtype /Widget /FT /Tx /T (b) /Rect [0 0 9 9] >>']))
+    const wide = good.replace('%PDF-1.7\n', '%PDF-1.7\n%made up\n').replace(/startxref\n(\d+)/, (_, at) => `startxref\n${Number(at) + 9}`)
+    expect(readPdfForm(new TextEncoder().encode(wide)).fields.map((f) => f.name)).toEqual(['a', 'b'])
+  })
+
+  it('asks for the password of an encrypted file whose table is lost', async () => {
+    const pdf = await Ream.parse(await sampleDocx({ rows: 1 })).convert('pdf', {
+      fonts: { regular: fontFile('Arimo-Regular.ttf'), bold: fontFile('Arimo-Bold.ttf') },
+      encrypt: { userPassword: 'made-up', ownerPassword: 'made-up-owner' },
+    })
+    const lost = Uint8Array.from(Buffer.from(Buffer.from(pdf).toString('latin1').replace(/startxref\s+\d+/, 'startxref\n99999999'), 'latin1'))
+    expect(() => readPdfForm(lost)).toThrow(WrongPasswordError)
+    expect(readPdfForm(lost, { password: 'made-up' }).pages).toHaveLength(1)
   })
 })
