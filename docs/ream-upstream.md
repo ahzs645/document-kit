@@ -5,6 +5,15 @@ is `src/ream/index.ts` (`document-kit/ream`), upstream's own `src/index.ts` unch
 `tests/ream/` is upstream's test suite with the fixtures it reads. Licence: MIT,
 Alexandr Krassavin (`NOTICE-REAMKIT.md`).
 
+## Font reuse and lookup changes from reamkit 1.35.0
+
+- Extracted the Unicode map reader from `core/font/ttf-parser.ts` to `core/font/cmap.ts` for reuse by the model.
+  It works inside the table slice, checks group lengths before allocation and uses binary search for format 4.
+- The parser reads GPOS and legacy kerning on first access. The glyph-only branch in `core/font/measure.ts` skips
+  pair advances. Measurement and emission of kerned text still use the original map and fallback.
+- `core/font/font-registry.ts` accepts a parser callback so the layout adapter can reuse immutable faces on request.
+  Each call still makes its own registry.
+
 ## Where it came from
 
 - reamkit **1.35.0** (`package.json` version; `CHANGELOG.md` heads with 1.35.0), the `main`

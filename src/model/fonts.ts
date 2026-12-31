@@ -4,6 +4,8 @@
  * header and its OS/2 table only; nothing here draws or fetches.
  */
 
+import { buildCmap } from '../ream/core/font/cmap'
+
 /** One face of a font family, as bytes, named as the document names it. */
 export interface NamedFont {
   /** The family name runs and styles use (`font: 'Brand Sans'`). Matched without regard to case. */
@@ -75,6 +77,33 @@ function table(bytes: Uint8Array, name: string): { offset: number; length: numbe
     return offset + length <= bytes.length ? { offset, length } : undefined
   }
   return undefined
+}
+
+/** Glyph membership for one immutable font file. The caller owns the bytes for the lifetime of the result. */
+export interface FontCharacters {
+  has(codePoint: number): boolean
+}
+
+const coverage = new WeakMap<Uint8Array, FontCharacters>()
+
+/** Use the layout engine's Unicode map directly, without enumerating every character in large faces. */
+export function fontCharacters(bytes: Uint8Array): FontCharacters {
+  const known = coverage.get(bytes)
+  if (known) return known
+  const cmap = table(bytes, 'cmap')
+  let glyph = (_code: number) => 0
+  if (cmap) {
+    try {
+      glyph = buildCmap(bytes.subarray(cmap.offset, cmap.offset + cmap.length))
+    } catch {
+      // A missing or unreadable mapping supplies no coverage. Layout handles the font loss.
+    }
+  }
+  const characters = Object.freeze({
+    has: (code: number) => Number.isInteger(code) && code >= 0 && code <= 0x10ffff && glyph(code) > 0,
+  })
+  coverage.set(bytes, characters)
+  return characters
 }
 
 /** Whether a CFF table's first Top DICT says it is CID-keyed (the ROS operator, 12 30). */

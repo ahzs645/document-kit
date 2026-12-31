@@ -21,7 +21,7 @@ import type { NamedFont } from '../model/fonts';
 import { flowRenderOptions } from '../ream/core/converter/project';
 import { decryptPackage, isEncryptedPackage } from '../ream/core/crypto/offcrypto';
 import { WrongPasswordError } from '../ream/core/crypto/password-error';
-import { FontRegistry } from '../ream/core/font';
+import { FontRegistry, parseTtf } from '../ream/core/font';
 import { familyNamesInFlow } from '../ream/core/fonts/families';
 import { resolveFamilyKey } from '../ream/core/fonts/remote-fonts';
 import {
@@ -70,6 +70,8 @@ export interface PagedOptions extends LayoutOptions {
    * face. A face that cannot be read is a loss, and the family falls back to the document's own or a stand-in.
    */
   readonly namedFonts?: ReadonlyArray<NamedFont>;
+  /** Reuse parsed faces across layouts by byte identity. Enable only for immutable, non-transferred font data. */
+  readonly cacheNamedFonts?: boolean;
 }
 
 /**
@@ -249,7 +251,7 @@ export async function layoutDocx(
   options: LayoutDocxOptions = {},
 ): Promise<LaidOutDocx> {
   const { flow, losses } = readWord(docx, options.password);
-  const render = await renderOptions(flow, options.fonts, losses, options.namedFonts ?? []);
+  const render = await renderOptions(flow, options.fonts, losses, options.namedFonts ?? [], options.cacheNamedFonts);
   const styled: StyledRenderOptions = {
     ...render,
     // Compressed page drawing and palette pictures: the same pages, a fraction of the bytes.
@@ -449,11 +451,12 @@ async function renderOptions(
   provider: FontProvider | undefined,
   losses: Array<LayoutLoss>,
   namedFonts: ReadonlyArray<NamedFont>,
+  cacheNamedFonts = false,
 ): Promise<StyledRenderOptions> {
   // The caller's named fonts first, then the faces the document embeds: the engine draws a family it finds here
   // with these faces, ahead of any stand-in.
   const embedded = new Map<string, EngineFontRegistry>(flow.embeddedFonts ?? []);
-  for (const [key, registry] of namedRegistries(namedFonts, losses)) embedded.set(key, registry);
+  for (const [key, registry] of namedRegistries(namedFonts, losses, cacheNamedFonts)) embedded.set(key, registry);
 
   // Which stand-in each named family needs. A family the document carries
   // itself is drawn with its own embedded face and needs none. Arimo is always
@@ -592,9 +595,23 @@ async function renderOptions(
  * (trimmed, lower case). A family with no regular face takes its bold one as regular. A face the engine cannot
  * draw with (a collection, a CID-keyed CFF font, a file that does not parse) is left out and named in a loss.
  */
+// Retain only the face. Layout, subsets, conflicts, losses and style selection belong to each document.
+const parsedFaces = new WeakMap<Uint8Array | ArrayBuffer, ParsedTtf>();
+function cachedFace(bytes: Uint8Array): ParsedTtf {
+  const key = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer
+    ? bytes.buffer : bytes;
+  let parsed = parsedFaces.get(key);
+  if (!parsed) {
+    parsed = parseTtf(bytes);
+    parsedFaces.set(key, parsed);
+  }
+  return parsed;
+}
+
 function namedRegistries(
   fonts: ReadonlyArray<NamedFont>,
   losses: Array<LayoutLoss>,
+  cacheNamedFonts: boolean,
 ): Map<string, EngineFontRegistry> {
   const out = new Map<string, EngineFontRegistry>();
   if (fonts.length === 0) return out;
@@ -633,7 +650,7 @@ function namedRegistries(
           ...(bold && faces.regular ? { bold } : {}),
           ...(italic && (faces.regular || faces.bold) ? { italic } : {}),
           ...(boldItalic ? { boldItalic } : {}),
-        }),
+        }, cacheNamedFonts ? cachedFace : parseTtf),
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
