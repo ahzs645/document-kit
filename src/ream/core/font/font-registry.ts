@@ -60,12 +60,12 @@ export class FontRegistry {
    * @param input The bytes per variant (`regular` required).
    * @returns A registry holding the parsed faces.
    */
-  static fromBytes(input: FontBytesByVariant): FontRegistry {
+  static fromBytes(input: FontBytesByVariant, parse: typeof parseTtf = parseTtf): FontRegistry {
     const map = new Map<FontVariant, ParsedTtf>();
-    map.set('regular', parseTtf(input.regular));
-    if (input.bold) map.set('bold', parseTtf(input.bold));
-    if (input.italic) map.set('italic', parseTtf(input.italic));
-    if (input.boldItalic) map.set('boldItalic', parseTtf(input.boldItalic));
+    map.set('regular', parse(input.regular));
+    if (input.bold) map.set('bold', parse(input.bold));
+    if (input.italic) map.set('italic', parse(input.italic));
+    if (input.boldItalic) map.set('boldItalic', parse(input.boldItalic));
     return new FontRegistry(map);
   }
 

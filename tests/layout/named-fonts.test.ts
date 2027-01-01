@@ -40,6 +40,20 @@ describe('fonts by family name', () => {
     { family: 'Brand Sans', weight: 700, bytes: ttf('Bold') },
   ]
 
+  it('reuses immutable faces without sharing document text, weights, subsets or losses', async () => {
+    const docs = await Promise.all(['First', 'Second Ω'].map((value, index) =>
+      docxOf([paragraph([text(value, { font: 'Brand Sans', bold: index === 1 })])])))
+    const shared = { namedFonts: brand, cacheNamedFonts: true, fonts }
+    for (const bytes of [docs[0]!, docs[1]!, docs[0]!]) {
+      const fresh = await layoutDocx(bytes, { namedFonts: brand, fonts })
+      const cached = await layoutDocx(bytes, shared)
+      expect(cached.toPages()).toEqual(fresh.toPages())
+      expect(cached.losses).toEqual(fresh.losses)
+      const info = { title: 'Display check' }
+      expect(cached.toPdf({ info }).bytes).toEqual(fresh.toPdf({ info }).bytes)
+    }
+  })
+
   it('draws a family the document embeds with its own faces, with no substitution', async () => {
     const docx = await docxOf([paragraph([text('Embedded face', { font: 'Brand Sans' })])], {}, { embedFonts: brand })
     const laid = await layoutDocx(docx, { fonts })

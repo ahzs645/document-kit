@@ -118,7 +118,7 @@ export function shapeGlyphs(
       parsed.glyphForCodepoint,
       parsed.advanceWidths,
       parsed.ligatures,
-      parsed.kerning,
+      EMPTY_KERNING, // Only glyph IDs are used here. Kerning affects advances alone.
       parsed.joiningForms,
     );
     return { gids: shaped.gids };
